@@ -13,6 +13,7 @@ import { QuotationsView } from './components/QuotationsView';
 import { ExternalSourcesView } from './components/ExternalSourcesView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
+import { BackupModal } from './components/BackupModal';
 import type { ProductionSource } from './types/accounting';
 
 const MainApp = () => {
@@ -21,6 +22,7 @@ const MainApp = () => {
   const [salesModalTrigger, setSalesModalTrigger] = useState(0);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [isJournalModalOpen, setIsJournalModalOpen] = useState(false);
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const { companySettings, invoices, journalEntries, isCloudEnabled } = useAccounting();
@@ -68,10 +70,26 @@ const MainApp = () => {
           <span className="mobile-title">محاسب ABC</span>
         </div>
 
-        <div className="mobile-status-dot" title={isCloudEnabled ? 'سحابي متصل' : 'محلي'}>
-          <span className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`}>
-            {isCloudEnabled ? '🟢' : '⚪'}
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <button 
+            type="button"
+            onClick={() => setIsBackupModalOpen(true)}
+            style={{ 
+              background: 'none', 
+              border: 'none', 
+              fontSize: '1.25rem', 
+              cursor: 'pointer',
+              padding: '2px 4px'
+            }}
+            title="تنزيل نسخة احتياطية"
+          >
+            💾
+          </button>
+          <div className="mobile-status-dot" title={isCloudEnabled ? 'سحابي متصل' : 'محلي'}>
+            <span className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`}>
+              {isCloudEnabled ? '🟢' : '⚪'}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -156,6 +174,27 @@ const MainApp = () => {
           >
             + فاتورة ضريبية مفصلة
           </button>
+          <button 
+            type="button"
+            className="btn btn-outline" 
+            style={{ 
+              width: '100%', 
+              padding: '0.5rem', 
+              fontSize: '0.8rem', 
+              fontWeight: 800,
+              backgroundColor: '#eff6ff', 
+              color: '#1d4ed8', 
+              borderColor: '#bfdbfe',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.4rem'
+            }}
+            onClick={() => setIsBackupModalOpen(true)}
+          >
+            <span>💾</span>
+            <span>تنزيل نسخة احتياطية</span>
+          </button>
         </div>
       </aside>
 
@@ -169,6 +208,7 @@ const MainApp = () => {
               setActiveTab('journal');
               setIsJournalModalOpen(true);
             }}
+            onOpenBackup={() => setIsBackupModalOpen(true)}
           />
         )}
 
@@ -283,6 +323,12 @@ const MainApp = () => {
           <span className="mobile-nav-label">المزيد</span>
         </button>
       </nav>
+
+      {/* Global Backup & Export Modal */}
+      <BackupModal 
+        isOpen={isBackupModalOpen} 
+        onClose={() => setIsBackupModalOpen(false)} 
+      />
     </div>
   );
 };

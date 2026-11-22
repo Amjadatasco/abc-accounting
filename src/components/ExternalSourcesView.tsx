@@ -46,7 +46,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
   };
 
   // Active Sub-Tab
-  const [activeSubTab, setActiveSubTab] = useState<'flex' | 'led' | 'orders'>('flex');
+  const [activeSubTab, setActiveSubTab] = useState<'flex' | 'vinyl' | 'led' | 'orders'>('flex');
 
   // Customer info for instant invoice/quote modal
   const [selectedCustomer, setSelectedCustomer] = useState('');
@@ -54,7 +54,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
   const [orderNotes, setOrderNotes] = useState('');
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [actionModalMode, setActionModalMode] = useState<'invoice' | 'quotation'>('invoice');
-  const [actionSourceType, setActionSourceType] = useState<'flex' | 'led'>('flex');
+  const [actionSourceType, setActionSourceType] = useState<'flex' | 'vinyl' | 'led'>('flex');
 
   // Print Modals
   const [printingInvoice, setPrintingInvoice] = useState<Invoice | null>(null);
@@ -76,8 +76,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
   const [flexSupplier, setFlexSupplier] = useState<'مطبعة القاضي' | 'مطبعة الشام' | string>('مطبعة القاضي');
   const [customFlexSupplier, setCustomFlexSupplier] = useState<string>('');
 
-  // Cost: $2.5 per m² / meter (رأس مال)
-  const [flexCostPerM2, setFlexCostPerM2] = useState<number>(2.5);
+  // Cost: $2.3 per m² / meter (رأس مال)
+  const [flexCostPerM2, setFlexCostPerM2] = useState<number>(2.3);
 
   // Finishing & Extras
   const [hasEyelets, setHasEyelets] = useState<boolean>(true);
@@ -115,7 +115,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
     }
 
     // Material & Print Base Cost
-    const baseMaterialCost = areaM2 * (flexCostPerM2 || 2.5);
+    const baseMaterialCost = areaM2 * (flexCostPerM2 || 2.3);
 
     // Finishing Cost
     let eyeletCount = 0;
@@ -983,10 +983,10 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
                     className="form-control"
                     value={flexCostPerM2}
                     onChange={(e) => setFlexCostPerM2(parseFloat(e.target.value) || 0)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: 800 }}
+                    style={{ width: '100%', padding: '8px 10px 8px 120px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: 800 }}
                   />
                   <span style={{ position: 'absolute', left: '10px', top: '8px', fontSize: '0.75rem', fontWeight: 800, color: '#64748b' }}>
-                    $/م² (افتراضي 2.5)
+                    $/م² (افتراضي 2.3)
                   </span>
                 </div>
               </div>

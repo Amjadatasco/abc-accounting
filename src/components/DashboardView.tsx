@@ -6,12 +6,14 @@ interface DashboardViewProps {
   onNavigate: (tab: string) => void;
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
+  onOpenBackup?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ 
   onNavigate, 
   onOpenNewInvoice, 
-  onOpenNewJournal 
+  onOpenNewJournal,
+  onOpenBackup
 }) => {
   const { metrics, invoices, expenses, products, journalEntries, companySettings, markInvoicePaid } = useAccounting();
   const curr = companySettings.currencySymbol || '$';
@@ -86,6 +88,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <p>نظرة عامة على الوضع المالي والسيولة النقدية لـ {companySettings.companyName}</p>
         </div>
         <div className="header-actions">
+          {onOpenBackup && (
+            <button 
+              className="btn btn-outline" 
+              onClick={onOpenBackup}
+              style={{
+                backgroundColor: '#eff6ff',
+                color: '#1d4ed8',
+                borderColor: '#bfdbfe',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem'
+              }}
+            >
+              <span>💾</span>
+              <span>تنزيل نسخة احتياطية</span>
+            </button>
+          )}
           <button className="btn btn-outline" onClick={onOpenNewJournal}>
             <span>+</span> قيد يومية جديد
           </button>

@@ -7,6 +7,7 @@ import {
   testSupabaseConnection 
 } from '../lib/supabaseClient';
 import { SUPABASE_SETUP_SQL } from '../data/supabaseSql';
+import { BackupModal } from './BackupModal';
 
 export const SettingsView: React.FC = () => {
   const { 
@@ -20,6 +21,7 @@ export const SettingsView: React.FC = () => {
 
   const [formData, setFormData] = useState<CompanySettings>(companySettings);
   const [successMsg, setSuccessMsg] = useState('');
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
 
   React.useEffect(() => {
     setFormData(companySettings);
@@ -207,6 +209,57 @@ export const SettingsView: React.FC = () => {
         {/* Data Management & Backup */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           
+          {/* Data Backup & Export Card */}
+          <div className="table-card" style={{ padding: '1.75rem', marginBottom: 0, border: '2px solid #3b82f6', backgroundColor: '#ffffff' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '1.4rem' }}>💾</span>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: '#1e3a8a' }}>
+                  النسخ الاحتياطي وتصدير كامل الحسابات (Backup & Export)
+                </h3>
+              </div>
+              <span style={{ 
+                padding: '0.3rem 0.75rem', 
+                borderRadius: '999px', 
+                fontSize: '0.75rem', 
+                fontWeight: 800,
+                backgroundColor: '#dbeafe',
+                color: '#1e40af',
+                border: '1px solid #93c5fd'
+              }}>
+                أمان السجلات 100%
+              </span>
+            </div>
+
+            <p style={{ fontSize: '0.85rem', color: '#334155', lineHeight: '1.6', marginBottom: '1.25rem' }}>
+              احتفظ بنسخة احتياطية كاملة من ملفاتك (فواتير، مصروفات، مخزون، قيود يومية، حسابات، أصول، عملاء) كملف JSON آمن على جهازك، أو قم بتصدير جداول Excel مستقلة في أي وقت.
+            </p>
+
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setIsBackupModalOpen(true)}
+                style={{
+                  flex: 1,
+                  minWidth: '220px',
+                  fontWeight: 900,
+                  fontSize: '0.92rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.5rem',
+                  backgroundColor: '#2563eb',
+                  borderColor: '#2563eb',
+                  padding: '0.75rem 1.25rem'
+                }}
+              >
+                <span>💾</span>
+                <span>فتح مركز النسخ الاحتياطي والتحميل</span>
+              </button>
+            </div>
+          </div>
+
           {/* Supabase Cloud Connection Card */}
           <div className="table-card" style={{ padding: '1.75rem', marginBottom: 0, border: isCloudEnabled ? '2px solid #10b981' : '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
@@ -375,6 +428,12 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Backup & Export Modal */}
+      <BackupModal 
+        isOpen={isBackupModalOpen} 
+        onClose={() => setIsBackupModalOpen(false)} 
+      />
     </div>
   );
 };
