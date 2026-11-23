@@ -1,5 +1,10 @@
 import React from 'react';
 import type { Quotation } from '../types/accounting';
+import { 
+  DEFAULT_DELIVERY_TIME_PRESETS, 
+  DEFAULT_PAYMENT_TERMS_PRESETS, 
+  DEFAULT_QUOTATION_NOTES_PRESETS 
+} from '../types/accounting';
 import { useAccounting } from '../context/AccountingContext';
 
 interface QuotationPrintModalProps {
@@ -8,9 +13,43 @@ interface QuotationPrintModalProps {
 }
 
 export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotation, onClose }) => {
-  const { companySettings } = useAccounting();
-  const curr = quotation.currencySymbol || (quotation.currency === 'SYP' ? 'ل.س' : '$');
-  const isSyp = quotation.currency === 'SYP';
+  const { companySettings, updateQuotation } = useAccounting();
+
+  // Local synced state for the quotation
+  const [currQuote, setCurrQuote] = React.useState<Quotation>(quotation);
+  const [isEditingTerms, setIsEditingTerms] = React.useState(false);
+  const [editDeliveryTime, setEditDeliveryTime] = React.useState(quotation.deliveryTime || '');
+  const [editPaymentTerms, setEditPaymentTerms] = React.useState(quotation.paymentTerms || '');
+  const [editValidUntil, setEditValidUntil] = React.useState(quotation.validUntil || '');
+  const [editNotes, setEditNotes] = React.useState(quotation.notes || '');
+  const [savedSuccessMsg, setSavedSuccessMsg] = React.useState(false);
+
+  React.useEffect(() => {
+    setCurrQuote(quotation);
+    setEditDeliveryTime(quotation.deliveryTime || '');
+    setEditPaymentTerms(quotation.paymentTerms || '');
+    setEditValidUntil(quotation.validUntil || '');
+    setEditNotes(quotation.notes || '');
+  }, [quotation]);
+
+  const q = currQuote;
+  const curr = q.currencySymbol || (q.currency === 'SYP' ? 'ل.س' : '$');
+  const isSyp = q.currency === 'SYP';
+
+  const handleSaveTermsInModal = () => {
+    const updated: Quotation = {
+      ...currQuote,
+      deliveryTime: editDeliveryTime.trim(),
+      paymentTerms: editPaymentTerms.trim(),
+      validUntil: editValidUntil || currQuote.validUntil,
+      notes: editNotes.trim(),
+      updatedAt: new Date().toISOString()
+    };
+    updateQuotation(updated);
+    setCurrQuote(updated);
+    setSavedSuccessMsg(true);
+    setTimeout(() => setSavedSuccessMsg(false), 2500);
+  };
 
   React.useEffect(() => {
     document.body.classList.add('has-print-modal');
@@ -53,7 +92,7 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
         <html dir="rtl" lang="ar">
         <head>
           <meta charset="utf-8">
-          <title>عرض سعر ${quotation.quotationNumber} - ${companySettings.companyName || 'ABC للطباعة والإعلان'}</title>
+          <title>عرض سعر ${q.quotationNumber} - ${companySettings.companyName || 'ABC للطباعة والإعلان'}</title>
           <link rel="preconnect" href="https://fonts.googleapis.com">
           <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
           <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
@@ -113,20 +152,20 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
   };
 
   const copyWhatsAppSummary = () => {
-    const itemsText = quotation.items.map((it, idx) => 
+    const itemsText = q.items.map((it, idx) => 
       `▫️ ${idx + 1}. *${it.description}* - كمية: ${it.quantity} ${it.unit || ''} بسعر: ${curr} ${it.unitPrice.toLocaleString()} = ${curr} ${it.total.toLocaleString()}`
     ).join('\n');
 
     const summary = `*عرض سعر من ${companySettings.companyName || 'ABC للطباعة والإعلان'}* 📋\n` +
-      `رقم العرض: *${quotation.quotationNumber}*\n` +
-      `التاريخ: ${quotation.date} | الصلاحية: حتى ${quotation.validUntil}\n` +
-      `مقدم للسادة: *${quotation.customerName}*${quotation.customerCompany ? ` (${quotation.customerCompany})` : ''}\n\n` +
+      `رقم العرض: *${q.quotationNumber}*\n` +
+      `التاريخ: ${q.date} | الصلاحية: حتى ${q.validUntil}\n` +
+      `مقدم للسادة: *${q.customerName}*${q.customerCompany ? ` (${q.customerCompany})` : ''}\n\n` +
       `*تفاصيل البنود والأسعار:*\n${itemsText}\n\n` +
-      `*الإجمالي النهائي:* *${curr} ${quotation.totalAmount.toLocaleString()}*` +
-      (quotation.exchangeRate ? `\n(يعادل: ${isSyp ? `$ ${(quotation.totalAmount / quotation.exchangeRate).toFixed(2)}` : `${Math.round(quotation.totalAmount * quotation.exchangeRate).toLocaleString()} ل.س`} بسعر صرف 1$ = ${quotation.exchangeRate.toLocaleString()} ل.س)` : '') +
-      (quotation.deliveryTime ? `\n\n⏱️ *مدة التسليم:* ${quotation.deliveryTime}` : '') +
-      (quotation.paymentTerms ? `\n💳 *شروط الدفع:* ${quotation.paymentTerms}` : '') +
-      (quotation.notes ? `\n📌 *ملاحظات:* ${quotation.notes}` : '') +
+      `*الإجمالي النهائي:* *${curr} ${q.totalAmount.toLocaleString()}*` +
+      (q.exchangeRate ? `\n(يعادل: ${isSyp ? `$ ${(q.totalAmount / q.exchangeRate).toFixed(2)}` : `${Math.round(q.totalAmount * q.exchangeRate).toLocaleString()} ل.س`} بسعر صرف 1$ = ${q.exchangeRate.toLocaleString()} ل.س)` : '') +
+      (q.deliveryTime ? `\n\n⏱️ *مدة التسليم:* ${q.deliveryTime}` : '') +
+      (q.paymentTerms ? `\n💳 *شروط الدفع:* ${q.paymentTerms}` : '') +
+      (q.notes ? `\n📌 *ملاحظات:* ${q.notes}` : '') +
       `\n\nللتواصل والاستفسار: ${companySettings.phone || '+963995688838'}`;
 
     navigator.clipboard.writeText(summary);
@@ -144,11 +183,25 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
             <div>
               <h3 style={{ margin: 0, fontSize: '1.1rem' }}>معاينة وطباعة ورقة عرض السعر</h3>
               <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                {quotation.quotationNumber} - {quotation.customerName}
+                {q.quotationNumber} - {q.customerName}
               </p>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <button 
+              type="button" 
+              className="btn btn-sm btn-outline"
+              onClick={() => setIsEditingTerms(prev => !prev)}
+              style={{ 
+                fontWeight: 700, 
+                borderColor: '#7dd3fc', 
+                color: isEditingTerms ? '#ffffff' : '#0369a1', 
+                backgroundColor: isEditingTerms ? '#0284c7' : '#f0f9ff' 
+              }}
+              title="تعديل مدة التنفيذ والشروط لهذا العرض فوراً"
+            >
+              ⏱️ {isEditingTerms ? 'إخفاء محرر الشروط' : 'تعديل الشروط والمدة'}
+            </button>
             <button 
               type="button" 
               className="btn btn-sm btn-outline"
@@ -172,6 +225,222 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
 
         {/* Printable Paper Body */}
         <div style={{ overflowY: 'auto', padding: '1.5rem', backgroundColor: '#e2e8f0', flex: 1 }}>
+          
+          {/* Quick Terms & Conditions Editor Bar (no-print) */}
+          {isEditingTerms && (
+            <div 
+              className="no-print"
+              style={{
+                maxWidth: '794px',
+                margin: '0 auto 1.5rem',
+                backgroundColor: '#ffffff',
+                borderRadius: '8px',
+                padding: '1.25rem 1.5rem',
+                boxShadow: '0 4px 15px rgba(2, 132, 199, 0.15)',
+                border: '2px solid #38bdf8'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '1.2rem' }}>⚡</span>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0369a1' }}>
+                      تعديل مدة التنفيذ والشروط والأحكام لهذا العرض مباشرة
+                    </h4>
+                    <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b' }}>
+                      التعديلات هنا تحفظ وتنعكس فوراً على ورقة الطباعة وملخص الواتساب
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingTerms(false)}
+                  style={{ background: 'none', border: 'none', fontSize: '1.1rem', cursor: 'pointer', color: '#64748b' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {savedSuccessMsg && (
+                <div style={{ backgroundColor: '#dcfce7', border: '1px solid #86efac', color: '#166534', padding: '0.5rem 0.85rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.82rem', fontWeight: 700 }}>
+                  ✓ تم حفظ التعديلات وتحديث ورقة العرض فوراً بنجاح!
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1rem' }}>
+                {/* 1. Delivery time */}
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
+                    ⏱️ مدة الجاهزية والتنفيذ والتسليم:
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editDeliveryTime}
+                    onChange={(e) => setEditDeliveryTime(e.target.value)}
+                    placeholder="مثال: خلال 2 إلى 4 أيام عمل من اعتماد التصميم..."
+                    style={{ fontWeight: 700, borderColor: '#7dd3fc', backgroundColor: '#f0f9ff' }}
+                  />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.45rem' }}>
+                    {DEFAULT_DELIVERY_TIME_PRESETS.map((preset, idx) => {
+                      const isSelected = editDeliveryTime === preset;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setEditDeliveryTime(preset)}
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: '12px',
+                            border: `1px solid ${isSelected ? '#0284c7' : '#cbd5e1'}`,
+                            backgroundColor: isSelected ? '#e0f2fe' : '#ffffff',
+                            color: isSelected ? '#0369a1' : '#475569',
+                            cursor: 'pointer',
+                            fontWeight: isSelected ? 800 : 500
+                          }}
+                        >
+                          {isSelected ? '✓ ' : ''}{preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Payment terms */}
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
+                    💳 شروط وطريقة الدفع:
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editPaymentTerms}
+                    onChange={(e) => setEditPaymentTerms(e.target.value)}
+                    placeholder="مثال: 50% دفعة مقدمة و50% عند الاستلام..."
+                    style={{ fontWeight: 700 }}
+                  />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.45rem' }}>
+                    {DEFAULT_PAYMENT_TERMS_PRESETS.map((preset, idx) => {
+                      const isSelected = editPaymentTerms === preset;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setEditPaymentTerms(preset)}
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: '12px',
+                            border: `1px solid ${isSelected ? '#16a34a' : '#cbd5e1'}`,
+                            backgroundColor: isSelected ? '#dcfce7' : '#ffffff',
+                            color: isSelected ? '#15803d' : '#475569',
+                            cursor: 'pointer',
+                            fontWeight: isSelected ? 800 : 500
+                          }}
+                        >
+                          {isSelected ? '✓ ' : ''}{preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Validity & Notes */}
+                <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '1rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
+                      ⏳ صالح لغاية:
+                    </label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={editValidUntil}
+                      onChange={(e) => setEditValidUntil(e.target.value)}
+                      style={{ fontWeight: 700 }}
+                    />
+                    <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.35rem' }}>
+                      {[
+                        { label: '+3 أيام', days: 3 },
+                        { label: '+7 أيام', days: 7 },
+                        { label: '+15 يوم', days: 15 }
+                      ].map(item => (
+                        <button
+                          key={item.days}
+                          type="button"
+                          onClick={() => {
+                            const baseDate = q.date ? new Date(q.date) : new Date();
+                            baseDate.setDate(baseDate.getDate() + item.days);
+                            setEditValidUntil(baseDate.toISOString().split('T')[0]);
+                          }}
+                          style={{
+                            fontSize: '0.68rem',
+                            padding: '0.15rem 0.4rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#f8fafc',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
+                      📌 ملاحظات وشروط إضافية:
+                    </label>
+                    <textarea
+                      className="form-textarea"
+                      rows={2}
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                      placeholder="أي شروط أو بنود إضافية..."
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', marginTop: '0.3rem' }}>
+                      {DEFAULT_QUOTATION_NOTES_PRESETS.map((preset, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setEditNotes(prev => prev ? `${prev}\n• ${preset}` : preset)}
+                          style={{
+                            fontSize: '0.67rem',
+                            padding: '0.15rem 0.4rem',
+                            borderRadius: '8px',
+                            border: '1px dashed #94a3b8',
+                            backgroundColor: '#f8fafc',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          + {preset.slice(0, 32)}...
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '1.1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => setIsEditingTerms(false)}
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={handleSaveTermsInModal}
+                  style={{ fontWeight: 800, padding: '0.45rem 1.4rem' }}
+                >
+                  💾 حفظ التعديلات وتحديث الورقة الآن
+                </button>
+              </div>
+            </div>
+          )}
           <div 
             id="quotation-printable-area"
             style={{
@@ -243,13 +512,13 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                   PRICE QUOTATION
                 </div>
                 <p style={{ fontWeight: 800, fontSize: '0.98rem', color: '#0f172a', margin: '0.15rem 0' }}>
-                  {quotation.quotationNumber}
+                  {q.quotationNumber}
                 </p>
                 <p style={{ fontSize: '0.82rem', color: '#475569', margin: 0 }}>
-                  التاريخ: <strong>{quotation.date}</strong>
+                  التاريخ: <strong>{q.date}</strong>
                 </p>
                 <p style={{ fontSize: '0.82rem', color: '#b45309', margin: '0.15rem 0', fontWeight: 700 }}>
-                  صالح لغاية: {quotation.validUntil}
+                  صالح لغاية: {q.validUntil}
                 </p>
               </div>
             </div>
@@ -270,21 +539,21 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                   عرض سعر مقدم إلى السادة:
                 </span>
                 <p style={{ fontWeight: 900, fontSize: '1.15rem', color: '#0284c7', margin: 0 }}>
-                  {quotation.customerName}
+                  {q.customerName}
                 </p>
-                {quotation.customerCompany && (
+                {q.customerCompany && (
                   <p style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', margin: '0.15rem 0' }}>
-                    🏢 المنشأة: {quotation.customerCompany}
+                    🏢 المنشأة: {q.customerCompany}
                   </p>
                 )}
-                {quotation.customerPhone && (
+                {q.customerPhone && (
                   <p style={{ fontSize: '0.82rem', color: '#475569', margin: '0.15rem 0' }}>
-                    📞 الهاتف: {quotation.customerPhone}
+                    📞 الهاتف: {q.customerPhone}
                   </p>
                 )}
-                {quotation.customerAddress && (
+                {q.customerAddress && (
                   <p style={{ fontSize: '0.82rem', color: '#475569', margin: 0 }}>
-                    📍 العنوان: {quotation.customerAddress}
+                    📍 العنوان: {q.customerAddress}
                   </p>
                 )}
               </div>
@@ -300,15 +569,15 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                       fontSize: '0.82rem', 
                       padding: '0.25rem 0.75rem', 
                       fontWeight: 800,
-                      backgroundColor: quotation.status === 'accepted' ? '#f0fdf4' : quotation.status === 'converted' ? '#faf5ff' : '#eff6ff',
-                      color: quotation.status === 'accepted' ? '#166534' : quotation.status === 'converted' ? '#7c3aed' : '#1d4ed8',
-                      border: `1px solid ${quotation.status === 'accepted' ? '#bbf7d0' : quotation.status === 'converted' ? '#ddd6fe' : '#bfdbfe'}`
+                      backgroundColor: q.status === 'accepted' ? '#f0fdf4' : q.status === 'converted' ? '#faf5ff' : '#eff6ff',
+                      color: q.status === 'accepted' ? '#166534' : q.status === 'converted' ? '#7c3aed' : '#1d4ed8',
+                      border: `1px solid ${q.status === 'accepted' ? '#bbf7d0' : q.status === 'converted' ? '#ddd6fe' : '#bfdbfe'}`
                     }}
                   >
-                    {quotation.status === 'accepted' ? 'معتمد ومقبول ✓' :
-                     quotation.status === 'converted' ? 'تم تحويله لفاتورة بيع ✓' :
-                     quotation.status === 'rejected' ? 'مرفوض' :
-                     quotation.status === 'sent' ? 'تم تقديمه للعميل' : 'مسودة'}
+                    {q.status === 'accepted' ? 'معتمد ومقبول ✓' :
+                     q.status === 'converted' ? 'تم تحويله لفاتورة بيع ✓' :
+                     q.status === 'rejected' ? 'مرفوض' :
+                     q.status === 'sent' ? 'تم تقديمه للعميل' : 'مسودة'}
                   </span>
                 </div>
               </div>
@@ -328,7 +597,7 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                   </tr>
                 </thead>
                 <tbody>
-                  {quotation.items.map((item, idx) => {
+                  {q.items.map((item, idx) => {
                     return (
                       <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? 'white' : '#fafafa' }}>
                         <td style={{ textAlign: 'center', color: '#64748b', fontSize: '0.85rem', padding: '0.65rem 0.5rem' }}>
@@ -367,29 +636,52 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
               {/* Terms and notes on the right */}
               <div style={{ flex: 1 }}>
                 <div style={{ backgroundColor: '#f8fafc', padding: '0.9rem 1.1rem', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.82rem' }}>
-                  <h4 style={{ margin: '0 0 0.45rem', fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}>
-                    📌 الشروط والأحكام وملاحظات العرض:
-                  </h4>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}>
+                      📌 الشروط والأحكام وملاحظات العرض:
+                    </h4>
+                    <button
+                      type="button"
+                      className="no-print"
+                      onClick={() => setIsEditingTerms(true)}
+                      style={{
+                        background: '#e0f2fe',
+                        border: '1px solid #bae6fd',
+                        color: '#0369a1',
+                        fontSize: '0.72rem',
+                        padding: '0.15rem 0.45rem',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.2rem'
+                      }}
+                      title="انقر لتعديل مدة التسليم والشروط فوراً"
+                    >
+                      ✏️ تعديل المدة والشروط
+                    </button>
+                  </div>
                   
-                  {quotation.deliveryTime && (
+                  {q.deliveryTime && (
                     <p style={{ margin: '0.2rem 0', color: '#334155' }}>
-                      ⏱️ <strong>مدة الجاهزية والتسليم:</strong> {quotation.deliveryTime}
+                      ⏱️ <strong>مدة الجاهزية والتسليم:</strong> {q.deliveryTime}
                     </p>
                   )}
                   
-                  {quotation.paymentTerms && (
+                  {q.paymentTerms && (
                     <p style={{ margin: '0.2rem 0', color: '#334155' }}>
-                      💳 <strong>طريقة وشروط الدفع:</strong> {quotation.paymentTerms}
+                      💳 <strong>طريقة وشروط الدفع:</strong> {q.paymentTerms}
                     </p>
                   )}
 
                   <p style={{ margin: '0.2rem 0', color: '#334155' }}>
-                    ⏳ <strong>صلاحية العرض:</strong> صالح حتى تاريخ <strong>{quotation.validUntil}</strong> ويخضع لتوافر المواد وسعر الصرف.
+                    ⏳ <strong>صلاحية العرض:</strong> صالح حتى تاريخ <strong>{q.validUntil}</strong> ويخضع لتوافر المواد وسعر الصرف.
                   </p>
 
-                  {quotation.notes && quotation.notes.trim() && (
+                  {q.notes && q.notes.trim() && (
                     <div style={{ marginTop: '0.45rem', paddingTop: '0.45rem', borderTop: '1px dashed #cbd5e1', color: '#475569', whiteSpace: 'pre-wrap' }}>
-                      {quotation.notes}
+                      {q.notes}
                     </div>
                   )}
                 </div>
@@ -399,20 +691,20 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
               <div style={{ width: '270px', backgroundColor: '#f8fafc', padding: '0.9rem 1.1rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', fontSize: '0.88rem', color: '#64748b' }}>
                   <span>المجموع الفرعي:</span>
-                  <span style={{ fontWeight: 700, color: '#0f172a' }}>{curr} {quotation.subtotal.toLocaleString()}</span>
+                  <span style={{ fontWeight: 700, color: '#0f172a' }}>{curr} {q.subtotal.toLocaleString()}</span>
                 </div>
 
-                {quotation.discountAmount && quotation.discountAmount > 0 ? (
+                {q.discountAmount && q.discountAmount > 0 ? (
                   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', fontSize: '0.88rem', color: '#16a34a', fontWeight: 700 }}>
                     <span>خصم ممنوح:</span>
-                    <span>- {curr} {quotation.discountAmount.toLocaleString()}</span>
+                    <span>- {curr} {q.discountAmount.toLocaleString()}</span>
                   </div>
                 ) : null}
 
-                {quotation.taxAmount && quotation.taxAmount > 0 ? (
+                {q.taxAmount && q.taxAmount > 0 ? (
                   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', fontSize: '0.88rem', color: '#64748b' }}>
                     <span>ضريبة:</span>
-                    <span style={{ fontWeight: 700 }}>{curr} {quotation.taxAmount.toLocaleString()}</span>
+                    <span style={{ fontWeight: 700 }}>{curr} {q.taxAmount.toLocaleString()}</span>
                   </div>
                 ) : null}
 
@@ -427,21 +719,21 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                   fontWeight: 900 
                 }}>
                   <span style={{ color: '#0f172a' }}>الإجمالي الكلي:</span>
-                  <span style={{ color: '#0284c7' }}>{curr} {quotation.totalAmount.toLocaleString()}</span>
+                  <span style={{ color: '#0284c7' }}>{curr} {q.totalAmount.toLocaleString()}</span>
                 </div>
 
-                {quotation.exchangeRate ? (
+                {q.exchangeRate ? (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.25rem 0', fontSize: '0.78rem', color: '#64748b' }}>
                       <span>سعر الصرف المعتمد:</span>
-                      <span>1$ = {quotation.exchangeRate.toLocaleString()} ل.س</span>
+                      <span>1$ = {q.exchangeRate.toLocaleString()} ل.س</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.25rem 0', fontSize: '0.85rem', color: '#0369a1', fontWeight: 800 }}>
                       <span>{isSyp ? 'المعادل بالدولار:' : 'المعادل بالليرة السورية:'}</span>
                       <span>
                         {isSyp 
-                          ? `$ ${(quotation.totalAmount / quotation.exchangeRate).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                          : `${Math.round(quotation.totalAmount * quotation.exchangeRate).toLocaleString()} ل.س`
+                          ? `$ ${(q.totalAmount / q.exchangeRate).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
+                          : `${Math.round(q.totalAmount * q.exchangeRate).toLocaleString()} ل.س`
                         }
                       </span>
                     </div>

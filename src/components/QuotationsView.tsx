@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { useAccounting } from '../context/AccountingContext';
 import type { Quotation, QuotationItem, QuotationStatus, Currency, ProductionSource } from '../types/accounting';
-import { PRODUCTION_SOURCES, getProductionSourceDetails } from '../types/accounting';
+import { 
+  PRODUCTION_SOURCES, 
+  getProductionSourceDetails,
+  DEFAULT_DELIVERY_TIME_PRESETS,
+  DEFAULT_PAYMENT_TERMS_PRESETS,
+  DEFAULT_QUOTATION_NOTES_PRESETS 
+} from '../types/accounting';
 import { QuotationPrintModal } from './QuotationPrintModal';
 
 interface QuotationsViewProps {
@@ -22,6 +28,14 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<Quotation | null>(null);
   const [printingQuotation, setPrintingQuotation] = useState<Quotation | null>(null);
+
+  // Quick Terms & Conditions Modal State
+  const [isQuickTermsModalOpen, setIsQuickTermsModalOpen] = useState(false);
+  const [termsEditingQuote, setTermsEditingQuote] = useState<Quotation | null>(null);
+  const [quickDeliveryTime, setQuickDeliveryTime] = useState('');
+  const [quickPaymentTerms, setQuickPaymentTerms] = useState('');
+  const [quickValidUntil, setQuickValidUntil] = useState('');
+  const [quickNotes, setQuickNotes] = useState('');
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -287,6 +301,37 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
     }
   };
 
+  const handleOpenQuickTermsModal = (quote: Quotation) => {
+    setTermsEditingQuote(quote);
+    setQuickDeliveryTime(quote.deliveryTime || '');
+    setQuickPaymentTerms(quote.paymentTerms || '');
+    setQuickValidUntil(quote.validUntil || '');
+    setQuickNotes(quote.notes || '');
+    setIsQuickTermsModalOpen(true);
+  };
+
+  const handleSaveQuickTerms = (e?: React.FormEvent, openPrintAfter = false) => {
+    if (e) e.preventDefault();
+    if (!termsEditingQuote) return;
+
+    const updated: Quotation = {
+      ...termsEditingQuote,
+      deliveryTime: quickDeliveryTime.trim(),
+      paymentTerms: quickPaymentTerms.trim(),
+      validUntil: quickValidUntil || termsEditingQuote.validUntil,
+      notes: quickNotes.trim(),
+      updatedAt: new Date().toISOString()
+    };
+
+    updateQuotation(updated);
+    setIsQuickTermsModalOpen(false);
+    setTermsEditingQuote(null);
+
+    if (openPrintAfter) {
+      setPrintingQuotation(updated);
+    }
+  };
+
   // Filtered List
   const filteredQuotations = quotations.filter(q => {
     const term = searchTerm.trim().toLowerCase();
@@ -548,11 +593,32 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                             </span>
                           )}
                         </div>
-                        {quote.deliveryTime && (
-                          <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '0.15rem' }}>
-                            ⏱️ تسليم: {quote.deliveryTime}
-                          </div>
-                        )}
+                        <div 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenQuickTermsModal(quote);
+                          }}
+                          title="انقر لتعديل مدة التسليم والشروط فوراً"
+                          style={{ 
+                            fontSize: '0.73rem', 
+                            color: quote.deliveryTime ? '#0369a1' : '#64748b', 
+                            marginTop: '0.25rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            cursor: 'pointer',
+                            padding: '0.15rem 0.45rem',
+                            borderRadius: '4px',
+                            backgroundColor: quote.deliveryTime ? '#f0f9ff' : '#f8fafc',
+                            border: `1px dashed ${quote.deliveryTime ? '#7dd3fc' : '#cbd5e1'}`,
+                            maxWidth: '100%'
+                          }}
+                        >
+                          <span>⏱️ {quote.deliveryTime ? `تسليم: ${quote.deliveryTime}` : '+ تحديد مدة التنفيذ والشروط'}</span>
+                          <span style={{ fontSize: '0.66rem', color: '#0284c7', backgroundColor: '#e0f2fe', padding: '0.05rem 0.25rem', borderRadius: '3px', fontWeight: 700 }}>
+                            ✏️ تعديل
+                          </span>
+                        </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span className="badge" style={{ backgroundColor: isSyp ? '#f0fdf4' : '#eff6ff', color: isSyp ? '#166534' : '#1e40af', border: `1px solid ${isSyp ? '#bbf7d0' : '#bfdbfe'}`, fontSize: '0.75rem', fontWeight: 700 }}>
@@ -603,6 +669,16 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                             onClick={() => setPrintingQuotation(quote)}
                           >
                             🖨️ طباعة
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            title="تعديل الشروط والأحكام ومدة التنفيذ"
+                            style={{ padding: '0.25rem 0.55rem', color: '#0369a1', borderColor: '#bae6fd', backgroundColor: '#f0f9ff', fontWeight: 700 }}
+                            onClick={() => handleOpenQuickTermsModal(quote)}
+                          >
+                            ⏱️ الشروط
                           </button>
 
                           <button
@@ -1034,7 +1110,10 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                 {/* Terms and Notes Row */}
                 <div className="form-row" style={{ marginBottom: '1.25rem' }}>
                   <div className="form-group">
-                    <label className="form-label">⏱️ مدة الجاهزية والتسليم</label>
+                    <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>⏱️ مدة الجاهزية والتسليم</span>
+                      <span style={{ fontSize: '0.72rem', color: '#0284c7' }}>خيارات سريعة:</span>
+                    </label>
                     <input 
                       type="text" 
                       className="form-input" 
@@ -1042,10 +1121,33 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                       value={deliveryTime}
                       onChange={(e) => setDeliveryTime(e.target.value)}
                     />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.35rem' }}>
+                      {DEFAULT_DELIVERY_TIME_PRESETS.slice(0, 5).map((preset, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setDeliveryTime(preset)}
+                          style={{
+                            fontSize: '0.69rem',
+                            padding: '0.15rem 0.45rem',
+                            borderRadius: '12px',
+                            border: `1px solid ${deliveryTime === preset ? '#0284c7' : '#cbd5e1'}`,
+                            backgroundColor: deliveryTime === preset ? '#e0f2fe' : '#ffffff',
+                            color: deliveryTime === preset ? '#0369a1' : '#475569',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">💳 شروط وطريقة الدفع</label>
+                    <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>💳 شروط وطريقة الدفع</span>
+                      <span style={{ fontSize: '0.72rem', color: '#16a34a' }}>خيارات سريعة:</span>
+                    </label>
                     <input 
                       type="text" 
                       className="form-input" 
@@ -1053,11 +1155,34 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                       value={paymentTerms}
                       onChange={(e) => setPaymentTerms(e.target.value)}
                     />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.35rem' }}>
+                      {DEFAULT_PAYMENT_TERMS_PRESETS.map((preset, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPaymentTerms(preset)}
+                          style={{
+                            fontSize: '0.69rem',
+                            padding: '0.15rem 0.45rem',
+                            borderRadius: '12px',
+                            border: `1px solid ${paymentTerms === preset ? '#16a34a' : '#cbd5e1'}`,
+                            backgroundColor: paymentTerms === preset ? '#dcfce7' : '#ffffff',
+                            color: paymentTerms === preset ? '#15803d' : '#475569',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-                  <label className="form-label">📌 شروط وملاحظات تظهر للعميل في ورقة العرض</label>
+                  <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>📌 شروط وملاحظات تظهر للعميل في ورقة العرض</span>
+                    <span style={{ fontSize: '0.72rem', color: '#64748b' }}>إضافة شروط شائعة:</span>
+                  </label>
                   <textarea 
                     className="form-textarea" 
                     rows={2}
@@ -1065,6 +1190,26 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="شروط التسليم، مواصفات فنية عامة، تعليمات فحص البضاعة..."
                   />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.35rem' }}>
+                    {DEFAULT_QUOTATION_NOTES_PRESETS.map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setNotes(prev => prev ? `${prev}\n• ${preset}` : preset)}
+                        style={{
+                          fontSize: '0.68rem',
+                          padding: '0.15rem 0.45rem',
+                          borderRadius: '10px',
+                          border: '1px dashed #94a3b8',
+                          backgroundColor: '#f8fafc',
+                          color: '#475569',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + {preset.slice(0, 35)}...
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: '1.25rem' }}>
@@ -1151,10 +1296,247 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
         </div>
       )}
 
+      {/* Quick Edit Terms & Delivery Modal */}
+      {isQuickTermsModalOpen && termsEditingQuote && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '680px' }}>
+            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.85rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span>⏱️</span>
+                  <span>تعديل الشروط ومدة التنفيذ والتسليم</span>
+                </h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  عرض سعر: <strong style={{ color: '#0284c7' }}>{termsEditingQuote.quotationNumber}</strong> | العميل: <strong>{termsEditingQuote.customerName}</strong>
+                </p>
+              </div>
+              <button 
+                type="button" 
+                className="modal-close" 
+                onClick={() => {
+                  setIsQuickTermsModalOpen(false);
+                  setTermsEditingQuote(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={(e) => handleSaveQuickTerms(e, false)}>
+              <div style={{ padding: '1rem 0' }}>
+                {/* Delivery Time Field */}
+                <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                  <label className="form-label" style={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>⏱️ مدة الجاهزية والتنفيذ والتسليم</span>
+                    <span style={{ fontSize: '0.72rem', color: '#0284c7', fontWeight: 600 }}>اختر خياراً سريعاً بنقرة واحدة أو اكتب بحرية</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={quickDeliveryTime}
+                    onChange={(e) => setQuickDeliveryTime(e.target.value)}
+                    placeholder="مثال: خلال 2 إلى 4 أيام عمل من تاريخ اعتماد التصميم النهائي..."
+                    style={{ fontWeight: 700, borderColor: '#7dd3fc', backgroundColor: '#f0f9ff' }}
+                  />
+                  
+                  {/* Preset chips for delivery */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
+                    {DEFAULT_DELIVERY_TIME_PRESETS.map((preset, idx) => {
+                      const isSelected = quickDeliveryTime === preset;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setQuickDeliveryTime(preset)}
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '0.25rem 0.6rem',
+                            borderRadius: '14px',
+                            border: `1px solid ${isSelected ? '#0284c7' : '#e2e8f0'}`,
+                            backgroundColor: isSelected ? '#e0f2fe' : '#ffffff',
+                            color: isSelected ? '#0369a1' : '#475569',
+                            cursor: 'pointer',
+                            fontWeight: isSelected ? 800 : 500,
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {isSelected ? '✓ ' : ''}{preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Payment Terms Field */}
+                <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                  <label className="form-label" style={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>💳 شروط وطريقة الدفع</span>
+                    <span style={{ fontSize: '0.72rem', color: '#16a34a', fontWeight: 600 }}>خيارات سريعة بنقرة واحدة</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={quickPaymentTerms}
+                    onChange={(e) => setQuickPaymentTerms(e.target.value)}
+                    placeholder="مثال: 50% دفعة مقدمة عند تثبيت الطلب، و50% عند الاستلام..."
+                    style={{ fontWeight: 700 }}
+                  />
+
+                  {/* Preset chips for payment */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
+                    {DEFAULT_PAYMENT_TERMS_PRESETS.map((preset, idx) => {
+                      const isSelected = quickPaymentTerms === preset;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setQuickPaymentTerms(preset)}
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '0.25rem 0.6rem',
+                            borderRadius: '14px',
+                            border: `1px solid ${isSelected ? '#16a34a' : '#e2e8f0'}`,
+                            backgroundColor: isSelected ? '#dcfce7' : '#ffffff',
+                            color: isSelected ? '#15803d' : '#475569',
+                            cursor: 'pointer',
+                            fontWeight: isSelected ? 800 : 500,
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {isSelected ? '✓ ' : ''}{preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Validity Date */}
+                <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                  <label className="form-label" style={{ fontWeight: 800 }}>
+                    ⏳ تاريخ صلاحية هذا العرض حتى
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={quickValidUntil}
+                      onChange={(e) => setQuickValidUntil(e.target.value)}
+                      style={{ maxWidth: '200px', fontWeight: 700 }}
+                    />
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      {[
+                        { label: '+3 أيام', days: 3 },
+                        { label: '+7 أيام', days: 7 },
+                        { label: '+15 يوم', days: 15 },
+                        { label: '+30 يوم', days: 30 }
+                      ].map((item) => (
+                        <button
+                          key={item.days}
+                          type="button"
+                          onClick={() => {
+                            const baseDate = termsEditingQuote.date ? new Date(termsEditingQuote.date) : new Date();
+                            baseDate.setDate(baseDate.getDate() + item.days);
+                            setQuickValidUntil(baseDate.toISOString().split('T')[0]);
+                          }}
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '0.25rem 0.55rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#f8fafc',
+                            color: '#334155',
+                            cursor: 'pointer',
+                            fontWeight: 600
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* General Notes and Conditions */}
+                <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                  <label className="form-label" style={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>📌 شروط وملاحظات تظهر للعميل في ورقة العرض</span>
+                    <span style={{ fontSize: '0.72rem', color: '#64748b' }}>انقر لإضافة بنود جاهزة</span>
+                  </label>
+                  <textarea
+                    className="form-textarea"
+                    rows={3}
+                    value={quickNotes}
+                    onChange={(e) => setQuickNotes(e.target.value)}
+                    placeholder="شروط التسليم، مواصفات فنية، سياسة التعديل..."
+                  />
+
+                  {/* Preset chips to append */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
+                    {DEFAULT_QUOTATION_NOTES_PRESETS.map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setQuickNotes(prev => prev ? `${prev}\n• ${preset}` : preset);
+                        }}
+                        style={{
+                          fontSize: '0.7rem',
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: '12px',
+                          border: '1px dashed #94a3b8',
+                          backgroundColor: '#f8fafc',
+                          color: '#475569',
+                          cursor: 'pointer',
+                          textAlign: 'right'
+                        }}
+                        title="انقر لإضافة هذا الشرط إلى الملاحظات"
+                      >
+                        + {preset.length > 40 ? preset.slice(0, 40) + '...' : preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '1rem', borderTop: '1px solid var(--border-color)' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => {
+                    setIsQuickTermsModalOpen(false);
+                    setTermsEditingQuote(null);
+                  }}
+                >
+                  إلغاء
+                </button>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => handleSaveQuickTerms(undefined, true)}
+                    style={{ borderColor: '#0284c7', color: '#0284c7', fontWeight: 700 }}
+                  >
+                    🖨️ حفظ ومعاينة الطباعة
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ padding: '0.5rem 1.4rem', fontWeight: 800 }}
+                  >
+                    ✓ حفظ التعديلات
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Printable Quotation Modal */}
       {printingQuotation && (
         <QuotationPrintModal 
-          quotation={printingQuotation} 
+          quotation={quotations.find(q => q.id === printingQuotation.id) || printingQuotation} 
           onClose={() => setPrintingQuotation(null)} 
         />
       )}
