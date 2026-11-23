@@ -17,6 +17,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({ isOpen, onClose }) => 
     contacts, 
     accounts, 
     journalEntries, 
+    tasks,
     companySettings 
   } = useAccounting();
 
@@ -259,7 +260,44 @@ export const BackupModal: React.FC<BackupModalProps> = ({ isOpen, onClose }) => 
     setTimeout(() => setDownloadSuccess(null), 4000);
   };
 
-  // 7. Handle File Upload / Restore Backup
+  // 7. Export Tasks to CSV / Excel
+  const handleExportTasksCSV = () => {
+    const headers = [
+      'كود المهمة',
+      'عنوان المهمة',
+      'المكلف بالإنجاز',
+      'القسم',
+      'الأولوية',
+      'الحالة',
+      'تاريخ الاستحقاق',
+      'وقت الاستحقاق',
+      'العميل المرتبط',
+      'الطلبية المرتبطة',
+      'الخطوات المنجزة',
+      'تفاصيل المهمة'
+    ];
+
+    const rows = tasks.map(t => [
+      t.taskNumber,
+      t.title,
+      t.assignedTo,
+      t.category,
+      t.priority === 'urgent' ? 'عاجل جداً' : t.priority === 'high' ? 'مرتفعة' : t.priority === 'medium' ? 'متوسطة' : 'عادية',
+      t.status === 'completed' ? 'مكتملة' : t.status === 'in_progress' ? 'قيد التنفيذ' : t.status === 'in_review' ? 'بالمراجعة' : t.status === 'cancelled' ? 'ملغاة' : 'قيد الانتظار',
+      t.dueDate,
+      t.dueTime || '',
+      t.relatedClient || '',
+      t.relatedOrder || '',
+      t.subtasks ? `${t.subtasks.filter(s => s.completed).length}/${t.subtasks.length}` : '0',
+      t.description || ''
+    ]);
+
+    downloadCSV(`ABC_سجل_المهام_وتكليفات_الموظفين_${getTimestamp()}.csv`, headers, rows);
+    setDownloadSuccess('✓ تم تنزيل سجل المهام وتكليفات الموظفين بتنسيق Excel CSV بنجاح');
+    setTimeout(() => setDownloadSuccess(null), 4000);
+  };
+
+  // 8. Handle File Upload / Restore Backup
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -435,6 +473,11 @@ export const BackupModal: React.FC<BackupModalProps> = ({ isOpen, onClose }) => 
                 <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>الحسابات المالية</div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#93c5fd' }}>{accounts.length}</div>
               </div>
+
+              <div style={{ padding: '0.6rem 0.4rem', backgroundColor: '#1e293b', borderRadius: '6px' }}>
+                <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>المهام والتكليفات</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#f43f5e' }}>{tasks.length}</div>
+              </div>
             </div>
           </div>
 
@@ -609,6 +652,26 @@ export const BackupModal: React.FC<BackupModalProps> = ({ isOpen, onClose }) => 
               >
                 <span>👥</span>
                 <span>تصدير العملاء والموردين (Excel)</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={handleExportTasksCSV}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  padding: '0.6rem 0.5rem',
+                  borderColor: '#f43f5e',
+                  color: '#e11d48'
+                }}
+              >
+                <span>📋</span>
+                <span>تصدير المهام وتكليفات الموظفين (Excel)</span>
               </button>
             </div>
           </div>

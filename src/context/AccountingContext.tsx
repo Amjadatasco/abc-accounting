@@ -11,7 +11,9 @@ import type {
   Asset,
   Quotation,
   InvoiceItem,
-  ExpensePayer
+  ExpensePayer,
+  Task,
+  TaskStatus
 } from '../types/accounting';
 import { 
   initialAccounts, 
@@ -49,6 +51,7 @@ interface AccountingContextType {
   products: Product[];
   assets: Asset[];
   quotations: Quotation[];
+  tasks: Task[];
   companySettings: CompanySettings;
   
   // Cloud Sync
@@ -87,6 +90,11 @@ interface AccountingContextType {
   updateQuotation: (quotation: Quotation) => void;
   deleteQuotation: (id: string) => void;
   convertQuotationToInvoice: (quotationId: string) => Invoice | null;
+  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'taskNumber'>) => void;
+  updateTask: (task: Task) => void;
+  deleteTask: (id: string) => void;
+  toggleTaskStatus: (id: string, newStatus?: TaskStatus) => void;
+  toggleSubTask: (taskId: string, subTaskId: string) => void;
   updateCompanySettings: (settings: CompanySettings) => void;
   resetToDefaultData: () => void;
   exportDataJSON: () => string;
@@ -248,6 +256,95 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   });
 
+  const initialTasks: Task[] = [
+    {
+      id: 'tsk_1',
+      taskNumber: 'TSK-101',
+      title: 'قص وتجهيز ألواح بلكسي 3 ملم لمجسمات شركة الأفق',
+      description: 'قص بالليزر حسب المقاسات المعتمدة، ثم التلميع وتجهيز القواعد للتسليم.',
+      assignedTo: 'فني المشغل والتجهيز',
+      category: 'workshop',
+      priority: 'high',
+      status: 'in_progress',
+      dueDate: new Date().toISOString().split('T')[0],
+      dueTime: '15:00',
+      relatedClient: 'شركة الأفق للدعاية',
+      subtasks: [
+        { id: 'st_1', text: 'معايرة ماكينة الليزر على لوح بلكسي أبيض 3 ملم', completed: true },
+        { id: 'st_2', text: 'قص 20 قطعة ومطابقة المقاسات', completed: true },
+        { id: 'st_3', text: 'شطف وتلميع الحواف', completed: false },
+        { id: 'st_4', text: 'التغليف والتجهيز للتسليم', completed: false },
+      ],
+      createdAt: new Date().toISOString()
+    },
+    {
+      id: 'tsk_2',
+      taskNumber: 'TSK-102',
+      title: 'طباعة رول DTF لألبسة معهد التفوق (50 قطعة)',
+      description: 'طباعة شعار الصدر والظهر بجودة عالية وبودرة ممتازة.',
+      assignedTo: 'فني ماكينات الطباعة',
+      category: 'print',
+      priority: 'urgent',
+      status: 'pending',
+      dueDate: new Date().toISOString().split('T')[0],
+      dueTime: '17:30',
+      relatedClient: 'معهد التفوق التعليمي',
+      subtasks: [
+        { id: 'st_5', text: 'تجهيز ملف الـ RIP وضبط الألوان', completed: true },
+        { id: 'st_6', text: 'طباعة رول DTF ومعالجة بالفرن', completed: false },
+        { id: 'st_7', text: 'قص الرول إلى قطع منفصلة للكبس', completed: false },
+      ],
+      createdAt: new Date().toISOString()
+    },
+    {
+      id: 'tsk_3',
+      taskNumber: 'TSK-103',
+      title: 'تصميم بروفا وهوية دروع تكريمية لبلدية حمص',
+      description: 'إعداد 3 نماذج مختلفة لدروع كرستال وبلكسي مع شعار المحافظة.',
+      assignedTo: 'المصمم',
+      category: 'design',
+      priority: 'high',
+      status: 'in_review',
+      dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+      dueTime: '12:00',
+      relatedClient: 'بلدية حمص',
+      subtasks: [
+        { id: 'st_8', text: 'تفريغ وتجهيز شعار البلدية بدقة عالية', completed: true },
+        { id: 'st_9', text: 'تصميم النموذج الأول (كرستال ملكي)', completed: true },
+        { id: 'st_10', text: 'تصميم النموذج الثاني (بلكسي مذهب)', completed: true },
+        { id: 'st_11', text: 'إرسال الـ PDF للعميل على واتساب للاعتماد', completed: false },
+      ],
+      createdAt: new Date().toISOString()
+    },
+    {
+      id: 'tsk_4',
+      taskNumber: 'TSK-104',
+      title: 'مراجعة ومطابقة كشف حساب مطبعة القاضي وسداد الدفعة',
+      description: 'مطابقة أمتار طباعة الفليكس الموردة خلال الأسبوع والتسوية المالية.',
+      assignedTo: 'أمجد (إدارة)',
+      category: 'accounting',
+      priority: 'medium',
+      status: 'pending',
+      dueDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+      relatedClient: 'مطبعة القاضي',
+      subtasks: [
+        { id: 'st_12', text: 'مراجعة كشف حساب المورد في البرنامج', completed: false },
+        { id: 'st_13', text: 'صرف دفعة نقدية وتسجيل الحركة', completed: false },
+      ],
+      createdAt: new Date().toISOString()
+    }
+  ];
+
+  const [tasks, setTasks] = useState<Task[]>(() => {
+    const saved = localStorage.getItem(`${STORAGE_KEY}_tasks`);
+    if (!saved) return initialTasks;
+    try {
+      return JSON.parse(saved);
+    } catch {
+      return initialTasks;
+    }
+  });
+
   const sanitizeCompanySettings = (settings: any): CompanySettings => {
     if (!settings) return initialCompanySettings;
     const sanitized = { ...settings };
@@ -366,6 +463,10 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     localStorage.setItem(`${STORAGE_KEY}_quotations`, JSON.stringify(quotations));
     syncQuotationsToCloud(quotations);
   }, [quotations]);
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(tasks));
+  }, [tasks]);
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_settings`, JSON.stringify(companySettings));
@@ -1200,6 +1301,57 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   };
 
+  // Tasks & Workflow Management
+  const addTask = (taskData: Omit<Task, 'id' | 'createdAt' | 'taskNumber'>) => {
+    const now = new Date();
+    const count = tasks.length + 1;
+    const taskNumber = `TSK-${String(count).padStart(3, '0')}`;
+    const newTask: Task = {
+      ...taskData,
+      id: `tsk_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      taskNumber,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString()
+    };
+    setTasks(prev => [newTask, ...prev]);
+  };
+
+  const updateTask = (updatedTask: Task) => {
+    setTasks(prev => prev.map(t => t.id === updatedTask.id ? { ...updatedTask, updatedAt: new Date().toISOString() } : t));
+  };
+
+  const deleteTask = (id: string) => {
+    setTasks(prev => prev.filter(t => t.id !== id));
+  };
+
+  const toggleTaskStatus = (id: string, newStatus?: TaskStatus) => {
+    setTasks(prev => prev.map(t => {
+      if (t.id !== id) return t;
+      const nextStatus = newStatus || (t.status === 'completed' ? 'in_progress' : 'completed');
+      return {
+        ...t,
+        status: nextStatus,
+        completedAt: nextStatus === 'completed' ? new Date().toISOString() : undefined,
+        updatedAt: new Date().toISOString()
+      };
+    }));
+  };
+
+  const toggleSubTask = (taskId: string, subTaskId: string) => {
+    setTasks(prev => prev.map(t => {
+      if (t.id !== taskId) return t;
+      const updatedSubtasks = t.subtasks.map(st => st.id === subTaskId ? { ...st, completed: !st.completed } : st);
+      const allDone = updatedSubtasks.length > 0 && updatedSubtasks.every(st => st.completed);
+      return {
+        ...t,
+        subtasks: updatedSubtasks,
+        status: allDone ? 'completed' : t.status,
+        completedAt: allDone ? (t.completedAt || new Date().toISOString()) : undefined,
+        updatedAt: new Date().toISOString()
+      };
+    }));
+  };
+
   // Add Invoice
   const addInvoice = (invoiceData: Omit<Invoice, 'id' | 'createdAt'>) => {
     const currency: Currency = invoiceData.currency || 'USD';
@@ -1788,6 +1940,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setProducts(initialProducts);
     setAssets(initialAssets);
     setQuotations(initialQuotations);
+    setTasks(initialTasks);
     setCompanySettings(initialCompanySettings);
     localStorage.removeItem(`${STORAGE_KEY}_accounts`);
     localStorage.removeItem(`${STORAGE_KEY}_journal`);
@@ -1797,6 +1950,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     localStorage.removeItem(`${STORAGE_KEY}_products`);
     localStorage.removeItem(`${STORAGE_KEY}_assets`);
     localStorage.removeItem(`${STORAGE_KEY}_quotations`);
+    localStorage.removeItem(`${STORAGE_KEY}_tasks`);
     localStorage.removeItem(`${STORAGE_KEY}_settings`);
 
     // Wipe from cloud if configured
@@ -1853,7 +2007,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       contacts,
       products,
       assets,
-      quotations
+      quotations,
+      tasks
     };
     return JSON.stringify(fullBackup, null, 2);
   };
@@ -1870,6 +2025,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (data.products) setProducts(data.products);
         if (data.assets) setAssets(data.assets);
         if (data.quotations) setQuotations(data.quotations);
+        if (data.tasks) setTasks(data.tasks);
         if (data.companySettings) setCompanySettings(data.companySettings);
         return true;
       }
@@ -1983,6 +2139,12 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       updateQuotation,
       deleteQuotation,
       convertQuotationToInvoice,
+      tasks,
+      addTask,
+      updateTask,
+      deleteTask,
+      toggleTaskStatus,
+      toggleSubTask,
       updateCompanySettings,
       resetToDefaultData,
       exportDataJSON,

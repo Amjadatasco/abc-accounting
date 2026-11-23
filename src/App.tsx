@@ -14,10 +14,11 @@ import { ExternalSourcesView } from './components/ExternalSourcesView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { BackupModal } from './components/BackupModal';
+import { TasksView } from './components/TasksView';
 import type { ProductionSource } from './types/accounting';
 
 const MainApp = () => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'sales' | 'quotations' | 'external' | 'products' | 'assets' | 'invoices' | 'expenses' | 'contacts' | 'journal' | 'accounts' | 'reports' | 'settings'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'sales' | 'quotations' | 'external' | 'products' | 'assets' | 'invoices' | 'expenses' | 'contacts' | 'journal' | 'accounts' | 'reports' | 'settings'>('dashboard');
   const [salesInitialSource, setSalesInitialSource] = useState<ProductionSource | undefined>(undefined);
   const [salesModalTrigger, setSalesModalTrigger] = useState(0);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
@@ -25,11 +26,13 @@ const MainApp = () => {
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const { companySettings, invoices, journalEntries, isCloudEnabled } = useAccounting();
+  const { companySettings, invoices, journalEntries, tasks, isCloudEnabled } = useAccounting();
   const unpaidCount = invoices.filter(i => i.status !== 'paid').length;
+  const activeTasksCount = tasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled').length;
 
   const navItems = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: '📊' },
+    { id: 'tasks', label: 'المهام وتكليف الموظفين', icon: '📋', badge: activeTasksCount > 0 ? activeTasksCount : undefined, badgeColor: 'badge-blue' },
     { id: 'sales', label: 'المبيعات والخدمات', icon: '🛒' },
     { id: 'quotations', label: 'عروض الأسعار', icon: '📋' },
     { id: 'external', label: 'مصادر خارجية وتنفيذ', icon: '🌐' },
@@ -212,6 +215,8 @@ const MainApp = () => {
           />
         )}
 
+        {activeTab === 'tasks' && <TasksView />}
+
         {activeTab === 'sales' && (
           <SalesView 
             initialSource={salesInitialSource}
@@ -289,20 +294,38 @@ const MainApp = () => {
 
         <button
           type="button"
+          className={`mobile-nav-btn ${activeTab === 'tasks' ? 'active' : ''}`}
+          onClick={() => handleNavClick('tasks')}
+          style={{ position: 'relative' }}
+        >
+          <span className="mobile-nav-icon">📋</span>
+          <span className="mobile-nav-label">المهام</span>
+          {activeTasksCount > 0 && (
+            <span style={{
+              position: 'absolute',
+              top: '4px',
+              left: '50%',
+              marginLeft: '6px',
+              backgroundColor: '#ef4444',
+              color: 'white',
+              fontSize: '0.65rem',
+              fontWeight: 800,
+              padding: '1px 5px',
+              borderRadius: '999px',
+              lineHeight: '1'
+            }}>
+              {activeTasksCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           className={`mobile-nav-btn ${activeTab === 'sales' ? 'active' : ''}`}
           onClick={() => handleNavClick('sales')}
         >
           <span className="mobile-nav-icon">🛒</span>
           <span className="mobile-nav-label">المبيعات</span>
-        </button>
-
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'products' ? 'active' : ''}`}
-          onClick={() => handleNavClick('products')}
-        >
-          <span className="mobile-nav-icon">📦</span>
-          <span className="mobile-nav-label">البضائع</span>
         </button>
 
         <button
@@ -316,7 +339,7 @@ const MainApp = () => {
 
         <button
           type="button"
-          className={`mobile-nav-btn ${isMobileMenuOpen || !['dashboard', 'sales', 'products', 'expenses'].includes(activeTab) ? 'active' : ''}`}
+          className={`mobile-nav-btn ${isMobileMenuOpen || !['dashboard', 'tasks', 'sales', 'expenses'].includes(activeTab) ? 'active' : ''}`}
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
         >
           <span className="mobile-nav-icon">{isMobileMenuOpen ? '✕' : '☰'}</span>

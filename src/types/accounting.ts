@@ -304,3 +304,34 @@ export interface Quotation {
   createdAt: string;
   updatedAt?: string;
 }
+
+// Tasks & Employee Workflow
+export type TaskPriority = 'urgent' | 'high' | 'medium' | 'low';
+export type TaskStatus = 'pending' | 'in_progress' | 'in_review' | 'completed' | 'cancelled';
+export type TaskCategory = 'design' | 'print' | 'workshop' | 'purchasing' | 'accounting' | 'delivery' | 'followup' | 'general';
+
+export interface SubTask {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface Task {
+  id: string;
+  taskNumber: string; // e.g. TSK-101
+  title: string;
+  description?: string;
+  assignedTo: string; // اسم الموظف المكلف
+  category: TaskCategory;
+  priority: TaskPriority;
+  status: TaskStatus;
+  dueDate: string; // YYYY-MM-DD
+  dueTime?: string; // HH:mm
+  completedAt?: string;
+  relatedClient?: string;
+  relatedOrder?: string;
+  subtasks: SubTask[];
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
