@@ -93,6 +93,7 @@ interface AccountingContextType {
   addTask: (task: Omit<Task, 'id' | 'createdAt' | 'taskNumber'>) => void;
   updateTask: (task: Task) => void;
   deleteTask: (id: string) => void;
+  clearAllTasks: () => void;
   toggleTaskStatus: (id: string, newStatus?: TaskStatus) => void;
   toggleSubTask: (taskId: string, subTaskId: string) => void;
   updateCompanySettings: (settings: CompanySettings) => void;
@@ -256,92 +257,23 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   });
 
-  const initialTasks: Task[] = [
-    {
-      id: 'tsk_1',
-      taskNumber: 'TSK-101',
-      title: 'قص وتجهيز ألواح بلكسي 3 ملم لمجسمات شركة الأفق',
-      description: 'قص بالليزر حسب المقاسات المعتمدة، ثم التلميع وتجهيز القواعد للتسليم.',
-      assignedTo: 'فني المشغل والتجهيز',
-      category: 'workshop',
-      priority: 'high',
-      status: 'in_progress',
-      dueDate: new Date().toISOString().split('T')[0],
-      dueTime: '15:00',
-      relatedClient: 'شركة الأفق للدعاية',
-      subtasks: [
-        { id: 'st_1', text: 'معايرة ماكينة الليزر على لوح بلكسي أبيض 3 ملم', completed: true },
-        { id: 'st_2', text: 'قص 20 قطعة ومطابقة المقاسات', completed: true },
-        { id: 'st_3', text: 'شطف وتلميع الحواف', completed: false },
-        { id: 'st_4', text: 'التغليف والتجهيز للتسليم', completed: false },
-      ],
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: 'tsk_2',
-      taskNumber: 'TSK-102',
-      title: 'طباعة رول DTF لألبسة معهد التفوق (50 قطعة)',
-      description: 'طباعة شعار الصدر والظهر بجودة عالية وبودرة ممتازة.',
-      assignedTo: 'فني ماكينات الطباعة',
-      category: 'print',
-      priority: 'urgent',
-      status: 'pending',
-      dueDate: new Date().toISOString().split('T')[0],
-      dueTime: '17:30',
-      relatedClient: 'معهد التفوق التعليمي',
-      subtasks: [
-        { id: 'st_5', text: 'تجهيز ملف الـ RIP وضبط الألوان', completed: true },
-        { id: 'st_6', text: 'طباعة رول DTF ومعالجة بالفرن', completed: false },
-        { id: 'st_7', text: 'قص الرول إلى قطع منفصلة للكبس', completed: false },
-      ],
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: 'tsk_3',
-      taskNumber: 'TSK-103',
-      title: 'تصميم بروفا وهوية دروع تكريمية لبلدية حمص',
-      description: 'إعداد 3 نماذج مختلفة لدروع كرستال وبلكسي مع شعار المحافظة.',
-      assignedTo: 'المصمم',
-      category: 'design',
-      priority: 'high',
-      status: 'in_review',
-      dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
-      dueTime: '12:00',
-      relatedClient: 'بلدية حمص',
-      subtasks: [
-        { id: 'st_8', text: 'تفريغ وتجهيز شعار البلدية بدقة عالية', completed: true },
-        { id: 'st_9', text: 'تصميم النموذج الأول (كرستال ملكي)', completed: true },
-        { id: 'st_10', text: 'تصميم النموذج الثاني (بلكسي مذهب)', completed: true },
-        { id: 'st_11', text: 'إرسال الـ PDF للعميل على واتساب للاعتماد', completed: false },
-      ],
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: 'tsk_4',
-      taskNumber: 'TSK-104',
-      title: 'مراجعة ومطابقة كشف حساب مطبعة القاضي وسداد الدفعة',
-      description: 'مطابقة أمتار طباعة الفليكس الموردة خلال الأسبوع والتسوية المالية.',
-      assignedTo: 'أمجد (إدارة)',
-      category: 'accounting',
-      priority: 'medium',
-      status: 'pending',
-      dueDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
-      relatedClient: 'مطبعة القاضي',
-      subtasks: [
-        { id: 'st_12', text: 'مراجعة كشف حساب المورد في البرنامج', completed: false },
-        { id: 'st_13', text: 'صرف دفعة نقدية وتسجيل الحركة', completed: false },
-      ],
-      createdAt: new Date().toISOString()
-    }
-  ];
+  const initialTasks: Task[] = [];
 
   const [tasks, setTasks] = useState<Task[]>(() => {
+    const demoTaskIds = new Set(['tsk_1', 'tsk_2', 'tsk_3', 'tsk_4']);
+    const demoTaskNumbers = new Set(['TSK-101', 'TSK-102', 'TSK-103', 'TSK-104']);
     const saved = localStorage.getItem(`${STORAGE_KEY}_tasks`);
-    if (!saved) return initialTasks;
+    if (!saved) return [];
     try {
-      return JSON.parse(saved);
+      const parsed: Task[] = JSON.parse(saved);
+      // Clean out demo/example tasks automatically so the tasks board is completely clear
+      const cleaned = parsed.filter(t => !demoTaskIds.has(t.id) && !demoTaskNumbers.has(t.taskNumber));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(cleaned));
+      }
+      return cleaned;
     } catch {
-      return initialTasks;
+      return [];
     }
   });
 
@@ -1304,8 +1236,12 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Tasks & Workflow Management
   const addTask = (taskData: Omit<Task, 'id' | 'createdAt' | 'taskNumber'>) => {
     const now = new Date();
-    const count = tasks.length + 1;
-    const taskNumber = `TSK-${String(count).padStart(3, '0')}`;
+    const existingNumbers = tasks.map(t => {
+      const match = t.taskNumber?.match(/\d+/);
+      return match ? parseInt(match[0], 10) : 0;
+    });
+    const nextNum = existingNumbers.length > 0 ? Math.max(...existingNumbers) + 1 : 1;
+    const taskNumber = `TSK-${String(nextNum).padStart(3, '0')}`;
     const newTask: Task = {
       ...taskData,
       id: `tsk_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
@@ -1322,6 +1258,11 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const deleteTask = (id: string) => {
     setTasks(prev => prev.filter(t => t.id !== id));
+  };
+
+  const clearAllTasks = () => {
+    setTasks([]);
+    localStorage.removeItem(`${STORAGE_KEY}_tasks`);
   };
 
   const toggleTaskStatus = (id: string, newStatus?: TaskStatus) => {
@@ -2143,6 +2084,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       addTask,
       updateTask,
       deleteTask,
+      clearAllTasks,
       toggleTaskStatus,
       toggleSubTask,
       updateCompanySettings,

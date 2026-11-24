@@ -3,7 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Task, TaskPriority, TaskStatus, TaskCategory, SubTask } from '../types/accounting';
 
 export const TasksView: React.FC = () => {
-  const { tasks, addTask, updateTask, deleteTask, toggleTaskStatus, toggleSubTask, contacts } = useAccounting();
+  const { tasks, addTask, updateTask, deleteTask, clearAllTasks, toggleTaskStatus, toggleSubTask, contacts } = useAccounting();
 
   // View Mode: 'kanban' or 'list'
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
@@ -284,6 +284,22 @@ export const TasksView: React.FC = () => {
             </button>
           </div>
 
+          {tasks.length > 0 && (
+            <button 
+              type="button" 
+              className="btn btn-outline" 
+              onClick={() => {
+                if (confirm('هل أنت متأكد من مسح جميع المهام؟ لا يمكن التراجع عن هذا الإجراء.')) {
+                  clearAllTasks();
+                }
+              }}
+              style={{ fontWeight: 700, borderColor: '#fca5a5', color: '#dc2626', backgroundColor: '#fff5f5', fontSize: '0.82rem' }}
+              title="مسح جميع المهام المعروضة"
+            >
+              🗑️ مسح جميع المهام
+            </button>
+          )}
+
           <button 
             className="btn btn-primary" 
             onClick={() => handleOpenAddModal()} 
@@ -293,6 +309,35 @@ export const TasksView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Empty State Banner if no tasks exist */}
+      {tasks.length === 0 && (
+        <div style={{
+          backgroundColor: '#ffffff',
+          borderRadius: '12px',
+          border: '2px dashed #93c5fd',
+          padding: '2.5rem 1.5rem',
+          textAlign: 'center',
+          marginBottom: '1.5rem',
+          boxShadow: '0 4px 15px rgba(59, 130, 246, 0.05)'
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>✨</div>
+          <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 0.4rem' }}>
+            لوحة المهام جاهزة وفارغة لإضافة مهامك الحقيقية
+          </h3>
+          <p style={{ color: '#64748b', fontSize: '0.88rem', maxWidth: '520px', margin: '0 auto 1.35rem', lineHeight: 1.6 }}>
+            تم حذف جميع مهام الأمثلة التجريبية بنجاح! يمكنك الآن بدء تكليف الموظفين، تنظيم طلبيات الورشة والمكتب، ومتابعة خطوات التنفيذ بدقة.
+          </p>
+          <button 
+            type="button" 
+            className="btn btn-primary" 
+            onClick={() => handleOpenAddModal()}
+            style={{ padding: '0.65rem 2rem', fontWeight: 800, fontSize: '0.95rem' }}
+          >
+            + إضافة أول مهمة عمل حقيقية الآن
+          </button>
+        </div>
+      )}
 
       {/* KPI Stats Grid */}
       <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
