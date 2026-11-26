@@ -209,6 +209,91 @@ export const SettingsView: React.FC = () => {
         {/* Data Management & Backup */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           
+          {/* Desktop Application Card */}
+          <div className="table-card" style={{ padding: '1.75rem', marginBottom: 0, border: '2px solid #6366f1', backgroundColor: '#faf5ff' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid #e9d5ff', paddingBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '1.4rem' }}>🖥️</span>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: '#4338ca' }}>
+                  تطبيق سطح المكتب للكمبيوتر (Windows Desktop App)
+                </h3>
+              </div>
+              <span style={{ 
+                padding: '0.3rem 0.75rem', 
+                borderRadius: '999px', 
+                fontSize: '0.75rem', 
+                fontWeight: 800,
+                backgroundColor: '#ede9fe',
+                color: '#6d28d9',
+                border: '1px solid #c4b5fd'
+              }}>
+                يعمل بدون إنترنت 100% Offline
+              </span>
+            </div>
+
+            <p style={{ fontSize: '0.86rem', color: '#334155', lineHeight: '1.6', marginBottom: '1.25rem' }}>
+              تم تجهيز البرنامج ليعمل كتطبيق حقيقي ومستقل على جهاز الكمبيوتر لضمان حفظ بياناتك في أمان تام دون القلق من مسح ذاكرة المتصفح أو انقطاع الإنترنت:
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
+              {/* Option 1: Native Portable EXE */}
+              <div style={{ backgroundColor: '#ffffff', padding: '1.1rem', borderRadius: '8px', border: '1px solid #d8b4fe' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.4rem' }}>
+                  <span style={{ fontSize: '1.2rem' }}>📦</span>
+                  <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                    1. برنامج ويندوز تنفيذي محمول (.exe)
+                  </h4>
+                </div>
+                <p style={{ fontSize: '0.78rem', color: '#64748b', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
+                  ملف تنفيذي مستقل لا يحتاج تثبيت، يفتح بنقرتين من سطح المكتب ويعمل بدون متصفح.
+                </p>
+                <div style={{ fontSize: '0.74rem', backgroundColor: '#f1f5f9', padding: '0.4rem 0.6rem', borderRadius: '4px', color: '#334155', direction: 'ltr', textAlign: 'left', wordBreak: 'break-all' }}>
+                  dist-electron\ABC المحاسب 1.0.0.exe
+                </div>
+              </div>
+
+              {/* Option 2: 1-Click PWA App */}
+              <div style={{ backgroundColor: '#ffffff', padding: '1.1rem', borderRadius: '8px', border: '1px solid #bae6fd' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.4rem' }}>
+                  <span style={{ fontSize: '1.2rem' }}>⚡</span>
+                  <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                    2. تثبيت فوري كبرنامج من المتصفح (PWA)
+                  </h4>
+                </div>
+                <p style={{ fontSize: '0.78rem', color: '#64748b', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
+                  في متصفح Edge أو Chrome، انقر على أيقونة التثبيت (أو خيار تثبيت التطبيق) ليتحول فوراً إلى برنامج بأيقونة على سطح المكتب وشريط المهام.
+                </p>
+                <span style={{ fontSize: '0.74rem', color: '#0369a1', fontWeight: 700 }}>
+                  ✓ نافذة مستقلة + بدون إنترنت + أيقونة على سطح المكتب
+                </span>
+              </div>
+            </div>
+
+            {/* Backups Directory Information */}
+            <div style={{ backgroundColor: '#eff6ff', padding: '0.85rem 1.1rem', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '0.82rem', color: '#1e40af', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div>
+                <strong>📁 مجلد النسخ الاحتياطية التلقائية على القرص الصلب:</strong>
+                <div style={{ direction: 'ltr', textAlign: 'left', fontWeight: 700, marginTop: '0.2rem', color: '#1d4ed8' }}>
+                  Documents\ABC_Accounting_Backups
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  if ((window as any).electronAPI?.openBackupDir) {
+                    (window as any).electronAPI.openBackupDir();
+                  } else {
+                    alert('المجلد الافتراضي للنسخ الاحتياطية على جهازك هو:\nDocuments\\ABC_Accounting_Backups\n\nعند تشغيل ملف .exe التنفيذي، يمكنك فتحه بنقرة واحدة من هذا الزر.');
+                  }
+                }}
+                style={{ borderColor: '#60a5fa', color: '#1d4ed8', backgroundColor: '#ffffff', fontWeight: 700 }}
+              >
+                📂 فتح مجلد النسخ في المستندات
+              </button>
+            </div>
+          </div>
+
           {/* Data Backup & Export Card */}
           <div className="table-card" style={{ padding: '1.75rem', marginBottom: 0, border: '2px solid #3b82f6', backgroundColor: '#ffffff' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>

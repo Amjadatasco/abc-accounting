@@ -1,13 +1,44 @@
 {
   "name": "accountingapp",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "electron": "electron .",
+    "electron:dev": "electron . --dev",
+    "electron:build": "tsc -b && vite build && electron-builder --win",
+    "electron:portable": "tsc -b && vite build && electron-builder --win portable",
+    "electron:dir": "tsc -b && vite build && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.abc.accounting",
+    "productName": "ABC المحاسب",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ],
+      "icon": "public/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ABC المحاسب"
+    }
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.1",
@@ -19,6 +50,8 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0"

@@ -55,6 +55,13 @@ export const BackupModal: React.FC<BackupModalProps> = ({ isOpen, onClose }) => 
       URL.revokeObjectURL(url);
 
       setDownloadSuccess(`✓ تم تنزيل النسخة الاحتياطية الشاملة بنجاح: ${filename}`);
+      if ((window as any).electronAPI?.saveLocalBackup) {
+        (window as any).electronAPI.saveLocalBackup(filename, jsonStr).then((res: any) => {
+          if (res?.success) {
+            setDownloadSuccess(`✓ تم حفظ النسخة وتأمينها تلقائياً على القرص الصلب في Documents\\ABC_Accounting_Backups`);
+          }
+        });
+      }
       setTimeout(() => setDownloadSuccess(null), 5000);
     } catch (err) {
       alert('حدث خطأ أثناء تنزيل النسخة الاحتياطية');
