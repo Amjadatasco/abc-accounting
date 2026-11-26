@@ -1,25 +1,31 @@
 {
-  "name": "ABC المحاسب - برنامج إدارة المطبعة والحسابات",
+  "name": "ABC المحاسب - إدارة المطبعة والحسابات",
   "short_name": "ABC المحاسب",
   "description": "نظام محاسبة شامل وإدارة المطبعة والمشغل، عروض الأسعار، الفواتير، المخزون، والمهام",
-  "start_url": "./",
-  "scope": "./",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#2563eb",
-  "orientation": "any",
   "icons": [
     {
-      "src": "./abc_logo.jpg",
+      "src": "/icon.png",
       "sizes": "192x192",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "./abc_logo.jpg",
+      "src": "/icon.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

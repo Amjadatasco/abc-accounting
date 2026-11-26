@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { AccountingProvider, useAccounting } from './context/AccountingContext';
 import { DashboardView } from './components/DashboardView';
 import { SalesView } from './components/SalesView';
@@ -14,6 +14,7 @@ import { ExternalSourcesView } from './components/ExternalSourcesView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { BackupModal } from './components/BackupModal';
+import { InstallDesktopModal } from './components/InstallDesktopModal';
 import { TasksView } from './components/TasksView';
 import type { ProductionSource } from './types/accounting';
 
@@ -24,7 +25,18 @@ const MainApp = () => {
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [isJournalModalOpen, setIsJournalModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+  }, []);
 
   const { companySettings, invoices, journalEntries, tasks, isCloudEnabled } = useAccounting();
   const unpaidCount = invoices.filter(i => i.status !== 'paid').length;
@@ -198,6 +210,28 @@ const MainApp = () => {
             <span>💾</span>
             <span>تنزيل نسخة احتياطية</span>
           </button>
+          <button 
+            type="button"
+            className="btn btn-outline" 
+            style={{ 
+              width: '100%', 
+              padding: '0.5rem', 
+              fontSize: '0.8rem', 
+              fontWeight: 800,
+              backgroundColor: '#faf5ff', 
+              color: '#7c3aed', 
+              borderColor: '#d8b4fe',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.4rem',
+              marginTop: '0.35rem'
+            }}
+            onClick={() => setIsInstallModalOpen(true)}
+          >
+            <span>💻</span>
+            <span>تطبيق الحاسب والكمبيوتر</span>
+          </button>
         </div>
       </aside>
 
@@ -212,6 +246,7 @@ const MainApp = () => {
               setIsJournalModalOpen(true);
             }}
             onOpenBackup={() => setIsBackupModalOpen(true)}
+            onOpenInstallModal={() => setIsInstallModalOpen(true)}
           />
         )}
 
@@ -351,6 +386,13 @@ const MainApp = () => {
       <BackupModal 
         isOpen={isBackupModalOpen} 
         onClose={() => setIsBackupModalOpen(false)} 
+      />
+
+      {/* Desktop App & Installation Modal */}
+      <InstallDesktopModal
+        isOpen={isInstallModalOpen}
+        onClose={() => setIsInstallModalOpen(false)}
+        deferredPrompt={deferredPrompt}
       />
     </div>
   );

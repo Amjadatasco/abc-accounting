@@ -1,11 +1,12 @@
 // Service Worker for ABC Accounting App
-const CACHE_NAME = 'abc-accounting-v1';
+const CACHE_NAME = 'abc-accounting-v2';
 
 const STATIC_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './abc_logo.jpg'
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/icon.png',
+  '/abc_logo.jpg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -29,18 +30,13 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
   if (event.request.method !== 'GET') return;
-
   const url = new URL(event.request.url);
-  
-  // Skip supabase api calls or external requests from caching
   if (url.origin !== self.origin) return;
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch new version in background (stale-while-revalidate)
         fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             caches.open(CACHE_NAME).then((cache) => {
@@ -52,7 +48,7 @@ self.addEventListener('fetch', (event) => {
       }
 
       return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.type !== 'basic') {
+        if (!response || response.status !== 200) {
           return response;
         }
         const responseToCache = response.clone();
@@ -61,9 +57,8 @@ self.addEventListener('fetch', (event) => {
         });
         return response;
       }).catch(() => {
-        // Offline fallback to root
         if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
+          return caches.match('/index.html');
         }
       });
     })

@@ -7,13 +7,15 @@ interface DashboardViewProps {
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
   onOpenBackup?: () => void;
+  onOpenInstallModal?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ 
   onNavigate, 
   onOpenNewInvoice, 
   onOpenNewJournal,
-  onOpenBackup
+  onOpenBackup,
+  onOpenInstallModal
 }) => {
   const { metrics, invoices, expenses, products, journalEntries, companySettings, markInvoicePaid } = useAccounting();
   const curr = companySettings.currencySymbol || '$';
@@ -88,6 +90,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <p>نظرة عامة على الوضع المالي والسيولة النقدية لـ {companySettings.companyName}</p>
         </div>
         <div className="header-actions">
+          {onOpenInstallModal && (
+            <button 
+              className="btn btn-outline" 
+              onClick={onOpenInstallModal}
+              style={{
+                backgroundColor: '#faf5ff',
+                color: '#7c3aed',
+                borderColor: '#d8b4fe',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem'
+              }}
+              title="تثبيت أو تشغيل التطبيق كبرنامج على الكمبيوتر"
+            >
+              <span>💻</span>
+              <span>تطبيق الحاسب</span>
+            </button>
+          )}
           {onOpenBackup && (
             <button 
               className="btn btn-outline" 
