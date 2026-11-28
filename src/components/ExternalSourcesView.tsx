@@ -3,6 +3,9 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Invoice, Quotation, ProductionSource } from '../types/accounting';
 import { InvoicePrintModal } from './InvoicePrintModal';
 import { QuotationPrintModal } from './QuotationPrintModal';
+import { DTFCalculatorTab } from './calculators/DTFCalculatorTab';
+import { UVCalculatorTab } from './calculators/UVCalculatorTab';
+import { VinylCalculatorTab } from './calculators/VinylCalculatorTab';
 
 interface ExternalSourcesViewProps {
   onNavigateToSalesWithSource?: (source: ProductionSource) => void;
@@ -45,8 +48,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
     }
   };
 
-  // Active Sub-Tab
-  const [activeSubTab, setActiveSubTab] = useState<'flex' | 'vinyl' | 'led' | 'orders'>('flex');
+  // Active Sub-Tab: DTF | UV | Flex | Vinyl | LED | Orders
+  const [activeSubTab, setActiveSubTab] = useState<'dtf' | 'uv' | 'flex' | 'vinyl' | 'led' | 'orders'>('dtf');
 
   // Customer info for instant invoice/quote modal
   const [selectedCustomer, setSelectedCustomer] = useState('');
@@ -54,7 +57,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
   const [orderNotes, setOrderNotes] = useState('');
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [actionModalMode, setActionModalMode] = useState<'invoice' | 'quotation'>('invoice');
-  const [actionSourceType, setActionSourceType] = useState<'flex' | 'vinyl' | 'led'>('flex');
+  const [actionSourceType, setActionSourceType] = useState<'dtf' | 'uv' | 'flex' | 'vinyl' | 'led'>('dtf');
+  const [currentCalcData, setCurrentCalcData] = useState<any>(null);
 
   // Print Modals
   const [printingInvoice, setPrintingInvoice] = useState<Invoice | null>(null);
@@ -355,31 +359,57 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
   // -------------------------------------------------------------
   // ACTIONS: Create Invoice or Quotation directly from calculations
   // -------------------------------------------------------------
-  const handleOpenActionModal = (sourceType: 'flex' | 'led', mode: 'invoice' | 'quotation') => {
+  const handleOpenActionModal = (
+    sourceType: 'dtf' | 'uv' | 'flex' | 'vinyl' | 'led',
+    calcDataOrMode: any,
+    maybeMode?: 'invoice' | 'quotation'
+  ) => {
     setActionSourceType(sourceType);
-    setActionModalMode(mode);
+    if (maybeMode) {
+      setCurrentCalcData(calcDataOrMode);
+      setActionModalMode(maybeMode);
+    } else {
+      setCurrentCalcData(null);
+      setActionModalMode(calcDataOrMode as 'invoice' | 'quotation');
+    }
     setIsActionModalOpen(true);
   };
 
   const handleExecuteAction = (e: React.FormEvent) => {
     e.preventDefault();
-    const custName = selectedCustomer.trim() || 'زبون نقدي - خارجي';
-    const isFlex = actionSourceType === 'flex';
-    const calc = isFlex ? flexCalculations : ledCalculations;
-    const finalSupplier = isFlex 
-      ? (flexSupplier === 'أخرى' ? (customFlexSupplier.trim() || 'مطبعة خارجية') : flexSupplier)
-      : 'ورشة تجميع شاشات ليد (ABC)';
+    const custName = selectedCustomer.trim() || 'زبون نقدي - طباعة';
+    const calc = currentCalcData || (actionSourceType === 'flex' ? flexCalculations : ledCalculations);
+    
+    let finalSupplier = 'المطبعة / الورشة المنفذة';
+    let prodSource: ProductionSource = 'external';
+
+    if (actionSourceType === 'dtf') {
+      prodSource = 'dtf';
+      finalSupplier = 'طابعة DTF بالورشة (WorldColor W2070-X5)';
+    } else if (actionSourceType === 'uv') {
+      prodSource = 'uv';
+      finalSupplier = 'ماكينة UV مسطحة (Yindu 9060)';
+    } else if (actionSourceType === 'flex') {
+      prodSource = 'external';
+      finalSupplier = flexSupplier === 'أخرى' ? (customFlexSupplier.trim() || 'مطبعة خارجية') : flexSupplier;
+    } else if (actionSourceType === 'vinyl') {
+      prodSource = 'external';
+      finalSupplier = (calc && calc.supplier) || 'مطبعة القاضي';
+    } else if (actionSourceType === 'led') {
+      prodSource = 'external';
+      finalSupplier = 'ورشة تجميع شاشات ليد (ABC)';
+    }
 
     const today = new Date().toISOString().split('T')[0];
     const itemDesc = calc.desc + (orderNotes ? ` - ملاحظات: ${orderNotes}` : '');
     const unitPrice = calc.salePriceUsd;
     const totalAmount = calc.salePriceUsd;
-    const extCost = calc.totalCostUsd;
+    const extCost = calc.totalCostUsd || calc.directMaterials || 0;
 
     // Check / Add Contact if new
     const existingContact = contacts.find(c => c.name.toLowerCase() === custName.toLowerCase());
     const custId = existingContact ? existingContact.id : `cust_${Date.now()}`;
-    if (!existingContact && custName !== 'زبون نقدي - خارجي') {
+    if (!existingContact && custName !== 'زبون نقدي - طباعة' && custName !== 'زبون نقدي - خارجي') {
       addContact({
         name: custName,
         phone: customerPhone.trim(),
@@ -390,7 +420,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
     }
 
     if (actionModalMode === 'invoice') {
-      const invNum = `INV-EXT-${Date.now().toString().slice(-5)}`;
+      const prefix = actionSourceType.toUpperCase();
+      const invNum = `INV-${prefix}-${Date.now().toString().slice(-5)}`;
       const newInvoice: Invoice = {
         id: `inv_${Date.now()}`,
         invoiceNumber: invNum,
@@ -401,8 +432,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         currency: 'USD',
         currencySymbol: '$',
         exchangeRate: effectiveRate,
-        saleType: 'external',
-        productionSource: 'external',
+        saleType: prodSource === 'external' ? 'external' : 'service',
+        productionSource: prodSource,
         externalSupplierName: finalSupplier,
         externalCost: extCost,
         externalPaymentMethod: 'cash',
@@ -413,28 +444,28 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         taxAmount: 0,
         totalAmount: totalAmount,
         paidAmount: totalAmount,
-        notes: `تنفيذ خارجي عبر ${finalSupplier}. ${orderNotes ? `ملاحظات: ${orderNotes}` : ''}${customerPhone ? ` - هاتف: ${customerPhone}` : ''}`,
+        notes: `عملية ${prodSource.toUpperCase()} عبر ${finalSupplier}. ${orderNotes ? `ملاحظات: ${orderNotes}` : ''}${customerPhone ? ` - هاتف: ${customerPhone}` : ''}`,
         createdAt: new Date().toISOString(),
         items: [
           {
-            id: `item_ext_${Date.now()}`,
+            id: `item_${Date.now()}`,
             description: itemDesc,
             quantity: 1,
             unitPrice: unitPrice,
             taxRate: 0,
             total: totalAmount,
-            productionSource: 'external'
+            productionSource: prodSource
           }
         ]
       };
 
       addInvoice(newInvoice);
 
-      // Auto-record purchase/expense bill for the external workshop
-      const outsourceAcc = accounts.find(a => a.id === 'acc_5150' || a.name.includes('خارجية')) || accounts[0];
+      // Auto-record purchase/expense bill
+      const outsourceAcc = accounts.find(a => a.id === 'acc_5150' || a.name.includes('خارجية') || a.name.includes('تكلفة') || a.name.includes('خامات')) || accounts[0];
       if (outsourceAcc && extCost > 0) {
         addExpense({
-          billNumber: `EXP-OUT-${Date.now().toString().slice(-5)}`,
+          billNumber: `EXP-${prefix}-${Date.now().toString().slice(-5)}`,
           vendorName: finalSupplier,
           accountId: outsourceAcc.id,
           amount: extCost,
@@ -445,7 +476,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           exchangeRate: effectiveRate,
           paymentMethod: 'cash',
           status: 'paid',
-          notes: `تكلفة تنفيذ خارجي للفاتورة ${invNum} (${itemDesc}) لدى ${finalSupplier}`
+          notes: `تكلفة تشغيل/خامات للفاتورة ${invNum} (${itemDesc})`
         });
       }
 
@@ -453,7 +484,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
       setPrintingInvoice(newInvoice);
     } else {
       // Create Quotation
-      const quoteNum = `QUO-EXT-${Date.now().toString().slice(-5)}`;
+      const prefix = actionSourceType.toUpperCase();
+      const quoteNum = `QUO-${prefix}-${Date.now().toString().slice(-5)}`;
       const newQuote = addQuotation({
         quotationNumber: quoteNum,
         customerName: custName,
@@ -472,14 +504,14 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
             unitPrice: unitPrice,
             taxRate: 0,
             total: totalAmount,
-            productionSource: 'external'
+            productionSource: prodSource
           }
         ],
         subtotal: totalAmount,
         discountAmount: 0,
         taxAmount: 0,
         totalAmount: totalAmount,
-        notes: `عرض سعر رسمي - صلاحية العرض 14 يوماً. المواصفات: ${isFlex ? 'خامة فلكس 190 سم أصلية' : `شاشة ليد P10 لون ${ledColor === 'red' ? 'أحمر' : 'أخضر'} مقاومة للعوامل الجوية`}`
+        notes: `عرض سعر رسمي - صلاحية العرض 14 يوماً. المواصفات: ${itemDesc}`
       });
 
       setIsActionModalOpen(false);
@@ -493,13 +525,13 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
       <div className="view-header flex jb ai-center" style={{ flexWrap: 'wrap', gap: '14px', marginBottom: '20px' }}>
         <div>
           <div className="flex ai-center gap-10">
-            <span style={{ fontSize: '1.8rem' }}>🌐</span>
+            <span style={{ fontSize: '1.8rem' }}>🖨️</span>
             <div>
               <h1 className="view-title" style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800, color: '#1e293b' }}>
-                مصادر خارجية وتنفيذ خارجي (Outsource)
+                حاسبة تكاليف الطباعة والتنفيذ (DTF • UV • فلكس • فينيل • شاشات ليد)
               </h1>
               <p className="view-subtitle" style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.85rem' }}>
-                حاسبة دقيقة لطباعة الفلكس 190 (مطبعة القاضي / مطبعة الشام) وشاشات عرض ليد P10 مع الربط المحاسبي
+                حاسبة دقيقة وشاملة لورشة حلب: ماكينات DTF و UV والطباعة الخارجية (فلكس 190، فينيل لاصق، وشاشات ليد) مع الربط المحاسبي الكامل
               </p>
             </div>
           </div>
@@ -564,7 +596,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
       }}>
         <div className="metric-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
           <div className="flex jb ai-center">
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>إجمالي مبيعات الخارجي</span>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>إجمالي مبيعات العمليات</span>
             <span style={{ fontSize: '1.2rem' }}>🛒</span>
           </div>
           <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a', marginTop: '6px' }}>
@@ -577,20 +609,20 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
 
         <div className="metric-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
           <div className="flex jb ai-center">
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>تكلفة الورش والمطابع</span>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>تكلفة الخامات والمطابع</span>
             <span style={{ fontSize: '1.2rem' }}>🏭</span>
           </div>
           <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#dc2626', marginTop: '6px' }}>
             $ {externalStats.totalCostUsd.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
           </div>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginTop: '4px' }}>
-            رأس المال المدفوع للشركاء
+            رأس المال المدفوع للتشغيل
           </div>
         </div>
 
         <div className="metric-card" style={{ background: '#ffffff', border: '1.5px solid #bbf7d0', borderRadius: '12px', padding: '16px', backgroundColor: '#f0fdf4' }}>
           <div className="flex jb ai-center">
-            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#166534' }}>صافي أرباح الوساطة</span>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#166534' }}>صافي الأرباح المحققة</span>
             <span style={{ fontSize: '1.2rem' }}>📈</span>
           </div>
           <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#16a34a', marginTop: '6px' }}>
@@ -610,7 +642,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
             {externalStats.count} طلبية
           </div>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginTop: '4px' }}>
-            فلكس وبنرات وشاشات ليد
+            DTF و UV وفلكس وفينيل وليد
           </div>
         </div>
       </div>
@@ -625,12 +657,58 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         flexWrap: 'wrap'
       }}>
         <button
-          onClick={() => setActiveSubTab('flex')}
+          onClick={() => setActiveSubTab('dtf')}
           style={{
-            padding: '10px 20px',
+            padding: '10px 18px',
             border: 'none',
             background: 'none',
-            fontSize: '0.98rem',
+            fontSize: '0.95rem',
+            fontWeight: 800,
+            cursor: 'pointer',
+            borderRadius: '8px 8px 0 0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: activeSubTab === 'dtf' ? '#047857' : '#64748b',
+            borderBottom: activeSubTab === 'dtf' ? '3px solid #059669' : '3px solid transparent',
+            backgroundColor: activeSubTab === 'dtf' ? '#ecfdf5' : 'transparent',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <span>🎨</span>
+          <span>طباعة ألبسة ورول DTF</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('uv')}
+          style={{
+            padding: '10px 18px',
+            border: 'none',
+            background: 'none',
+            fontSize: '0.95rem',
+            fontWeight: 800,
+            cursor: 'pointer',
+            borderRadius: '8px 8px 0 0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: activeSubTab === 'uv' ? '#6d28d9' : '#64748b',
+            borderBottom: activeSubTab === 'uv' ? '3px solid #7c3aed' : '3px solid transparent',
+            backgroundColor: activeSubTab === 'uv' ? '#ede9fe' : 'transparent',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <span>🔆</span>
+          <span>طباعة مسطحة UV Flatbed</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('flex')}
+          style={{
+            padding: '10px 18px',
+            border: 'none',
+            background: 'none',
+            fontSize: '0.95rem',
             fontWeight: 800,
             cursor: 'pointer',
             borderRadius: '8px 8px 0 0',
@@ -643,17 +721,40 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
             transition: 'all 0.15s ease'
           }}
         >
+          <span>🪧</span>
+          <span>فلكس 190 (القاضي والشام)</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('vinyl')}
+          style={{
+            padding: '10px 18px',
+            border: 'none',
+            background: 'none',
+            fontSize: '0.95rem',
+            fontWeight: 800,
+            cursor: 'pointer',
+            borderRadius: '8px 8px 0 0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: activeSubTab === 'vinyl' ? '#7c3aed' : '#64748b',
+            borderBottom: activeSubTab === 'vinyl' ? '3px solid #7c3aed' : '3px solid transparent',
+            backgroundColor: activeSubTab === 'vinyl' ? '#f5f3ff' : 'transparent',
+            transition: 'all 0.15s ease'
+          }}
+        >
           <span>🏷️</span>
-          <span>حاسبة طباعة فلكس 190 (القاضي والشام)</span>
+          <span>فينيل لاصق (Sticker)</span>
         </button>
 
         <button
           onClick={() => setActiveSubTab('led')}
           style={{
-            padding: '10px 20px',
+            padding: '10px 18px',
             border: 'none',
             background: 'none',
-            fontSize: '0.98rem',
+            fontSize: '0.95rem',
             fontWeight: 800,
             cursor: 'pointer',
             borderRadius: '8px 8px 0 0',
@@ -667,16 +768,16 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           }}
         >
           <span>💡</span>
-          <span>شاشات عرض ليد (P10 - أحمر / أخضر)</span>
+          <span>شاشات عرض ليد P10</span>
         </button>
 
         <button
           onClick={() => setActiveSubTab('orders')}
           style={{
-            padding: '10px 20px',
+            padding: '10px 18px',
             border: 'none',
             background: 'none',
-            fontSize: '0.98rem',
+            fontSize: '0.95rem',
             fontWeight: 800,
             cursor: 'pointer',
             borderRadius: '8px 8px 0 0',
@@ -690,7 +791,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           }}
         >
           <span>📋</span>
-          <span>سجل طلبيات ومستحقات الورش ({externalInvoices.length})</span>
+          <span>سجل العمليات والفواتير ({externalInvoices.length})</span>
         </button>
 
         {onNavigateToQuotations && (
@@ -738,6 +839,39 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* =========================================================
+          SUB-TAB: DTF CALCULATOR
+          ========================================================= */}
+      {activeSubTab === 'dtf' && (
+        <DTFCalculatorTab
+          effectiveRate={effectiveRate}
+          onOpenActionModal={handleOpenActionModal}
+          onNavigateToSalesWithSource={onNavigateToSalesWithSource}
+        />
+      )}
+
+      {/* =========================================================
+          SUB-TAB: UV CALCULATOR
+          ========================================================= */}
+      {activeSubTab === 'uv' && (
+        <UVCalculatorTab
+          effectiveRate={effectiveRate}
+          onOpenActionModal={handleOpenActionModal}
+          onNavigateToSalesWithSource={onNavigateToSalesWithSource}
+        />
+      )}
+
+      {/* =========================================================
+          SUB-TAB: VINYL CALCULATOR
+          ========================================================= */}
+      {activeSubTab === 'vinyl' && (
+        <VinylCalculatorTab
+          effectiveRate={effectiveRate}
+          onOpenActionModal={handleOpenActionModal}
+          onNavigateToSalesWithSource={onNavigateToSalesWithSource}
+        />
+      )}
 
       {/* =========================================================
           SUB-TAB 1: FLEX 190 CALCULATOR

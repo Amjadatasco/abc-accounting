@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Quotation } from '../types/accounting';
+import { DEFAULT_LOGO } from '../assets/logo';
 import { 
   DEFAULT_DELIVERY_TIME_PRESETS, 
   DEFAULT_PAYMENT_TERMS_PRESETS, 
@@ -461,8 +462,9 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
               {/* Logo & Company Details */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem' }}>
                 <img 
-                  src={companySettings.logoUrl || '/abc_logo.jpg'} 
+                  src={(companySettings.logoUrl && !companySettings.logoUrl.startsWith('/abc_logo')) ? companySettings.logoUrl : DEFAULT_LOGO} 
                   alt="ABC Logo" 
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = DEFAULT_LOGO; }}
                   style={{ 
                     width: '90px', 
                     height: '90px', 

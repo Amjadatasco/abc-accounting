@@ -1,4 +1,5 @@
-import type { Account, Contact, Invoice, JournalEntry, ExpenseBill, CompanySettings, Product, Asset, Quotation } from '../types/accounting';
+import type { Account, Contact, Invoice, JournalEntry, ExpenseBill, CompanySettings, Product, Asset, Quotation, Task } from '../types/accounting';
+import { DEFAULT_LOGO } from '../assets/logo';
 
 export const initialCompanySettings: CompanySettings = {
   companyName: 'ABC للطباعة والإعلان',
@@ -10,7 +11,7 @@ export const initialCompanySettings: CompanySettings = {
   address: 'حمص - جورة الشياح - خلف مقهى الروضة',
   currency: 'دولار أمريكي',
   currencySymbol: '$',
-  logoUrl: '/abc_logo.jpg'
+  logoUrl: DEFAULT_LOGO
 };
 
 export const initialAccounts: Account[] = [
@@ -1740,3 +1741,140 @@ export const initialProducts: Product[] = [
   }
 ];
 
+
+
+export const initialTasks: Task[] = [
+  {
+    id: 'tsk_1',
+    taskNumber: 'TSK-101',
+    title: 'قص وتجهيز ألواح بلكسي 3 ملم لمجسمات شركة الأفق',
+    description: 'قص بالليزر حسب المقاسات المعتمدة، ثم التلميع وتجهيز القواعد للتسليم.',
+    assignedTo: 'فني المشغل والتجهيز',
+    category: 'workshop',
+    priority: 'high',
+    status: 'in_progress',
+    dueDate: new Date().toISOString().split('T')[0],
+    dueTime: '15:00',
+    relatedClient: 'شركة الأفق للدعاية',
+    subtasks: [
+      { id: 'st_1', text: 'معايرة ماكينة الليزر على لوح بلكسي أبيض 3 ملم', completed: true },
+      { id: 'st_2', text: 'قص 20 قطعة ومطابقة المقاسات', completed: true },
+      { id: 'st_3', text: 'شطف وتلميع الحواف', completed: false },
+      { id: 'st_4', text: 'التغليف والتجهيز للتسليم', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_2',
+    taskNumber: 'TSK-102',
+    title: 'طباعة رول DTF لألبسة معهد التفوق (50 قطعة)',
+    description: 'طباعة شعار الصدر والظهر بجودة عالية وبودرة ممتازة ومعالجة بالفرن 4000 وات.',
+    assignedTo: 'فني ماكينات الطباعة',
+    category: 'print',
+    priority: 'urgent',
+    status: 'pending',
+    dueDate: new Date().toISOString().split('T')[0],
+    dueTime: '17:30',
+    relatedClient: 'معهد التفوق التعليمي',
+    subtasks: [
+      { id: 'st_5', text: 'تجهيز ملف الـ RIP وضبط الألوان', completed: true },
+      { id: 'st_6', text: 'طباعة رول DTF ومعالجة بالفرن', completed: false },
+      { id: 'st_7', text: 'قص الرول إلى قطع منفصلة للكبس', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_3',
+    taskNumber: 'TSK-103',
+    title: 'تصميم بروفا وهوية دروع تكريمية لبلدية حمص',
+    description: 'إعداد 3 نماذج مختلفة لدروع كرستال وبلكسي مع شعار المحافظة.',
+    assignedTo: 'المصمم',
+    category: 'design',
+    priority: 'high',
+    status: 'in_review',
+    dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    dueTime: '12:00',
+    relatedClient: 'بلدية حمص',
+    subtasks: [
+      { id: 'st_8', text: 'تفريغ وتجهيز شعار البلدية بدقة عالية', completed: true },
+      { id: 'st_9', text: 'تصميم النموذج الأول (كرستال ملكي)', completed: true },
+      { id: 'st_10', text: 'تصميم النموذج الثاني (بلكسي مذهب)', completed: true },
+      { id: 'st_11', text: 'إرسال الـ PDF للعميل على واتساب للاعتماد', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_4',
+    taskNumber: 'TSK-104',
+    title: 'مراجعة ومطابقة كشف حساب مطبعة القاضي وسداد الدفعة',
+    description: 'مطابقة أمتار طباعة الفليكس الموردة خلال الأسبوع والتسوية المالية.',
+    assignedTo: 'أمجد (إدارة)',
+    category: 'accounting',
+    priority: 'medium',
+    status: 'pending',
+    dueDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+    relatedClient: 'مطبعة القاضي',
+    subtasks: [
+      { id: 'st_12', text: 'مراجعة كشف حساب المورد في البرنامج', completed: false },
+      { id: 'st_13', text: 'صرف دفعة نقدية وتسجيل الحركة', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_5',
+    taskNumber: 'TSK-105',
+    title: 'طباعة دروع أكريليك على ماكينة UV مسطحة (Yindu 9060)',
+    description: 'طباعة بالألوان بدقة 1440 DPI مع طبقة أساس بيضاء وفرنيش حماية لـ 15 لوح أكريليك.',
+    assignedTo: 'فني ماكينات الطباعة',
+    category: 'print',
+    priority: 'high',
+    status: 'in_progress',
+    dueDate: new Date().toISOString().split('T')[0],
+    dueTime: '18:00',
+    relatedClient: 'نادي النجوم الرياضي',
+    subtasks: [
+      { id: 'st_14', text: 'تنظيف وضبط سرير الطباعة 60×90 سم', completed: true },
+      { id: 'st_15', text: 'طباعة الأساس الأبيض والألوان بدقة', completed: true },
+      { id: 'st_16', text: 'معالجة بالـ UV وتطبيق الفرنيش اللميع', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_6',
+    taskNumber: 'TSK-106',
+    title: 'تجهيز ولصق فينيل لاصق مع سلفنة لميع لمؤسسة النور',
+    description: 'طباعة فينيل لاصق عالي المتانة 12 متر مع سلفنة حماية ضد الشمس والتثبيت على لوح فوراكس.',
+    assignedTo: 'فني التجهيز والتركيب',
+    category: 'workshop',
+    priority: 'medium',
+    status: 'completed',
+    dueDate: new Date(Date.now() - 86400000).toISOString().split('T')[0],
+    completedAt: new Date(Date.now() - 86400000).toISOString(),
+    relatedClient: 'مؤسسة النور التجارية',
+    subtasks: [
+      { id: 'st_17', text: 'استلام الرول المطبوع من مطبعة القاضي', completed: true },
+      { id: 'st_18', text: 'سلفنة الرول حرارياً ضد الخدش', completed: true },
+      { id: 'st_19', text: 'تثبيت الفينيل على ألواح الفوراكس 5 ملم', completed: true },
+      { id: 'st_20', text: 'التسليم والتركيب النهائي', completed: true },
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'tsk_7',
+    taskNumber: 'TSK-107',
+    title: 'تجميع وبرمجة شاشة عرض ليد P10 حمراء مقاس 96×32 سم',
+    description: 'تجميع 6 موديولات P10 مع باور سبلاي 40A وكارت تحكم وكابينة ألمنيوم مقاومة للمطر.',
+    assignedTo: 'فني الإلكترونيات والتجميع',
+    category: 'workshop',
+    priority: 'high',
+    status: 'pending',
+    dueDate: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
+    relatedClient: 'صيدلية السلام',
+    subtasks: [
+      { id: 'st_21', text: 'تجميع الشاسية وتركيب الموديولات والباور', completed: false },
+      { id: 'st_22', text: 'برمجة كارت التحكم عبر الفلاشة واختبار الإضاءة', completed: false },
+      { id: 'st_23', text: 'عزل الفريم الخارجي بالسيليكون واختبار الجهد', completed: false },
+    ],
+    createdAt: new Date().toISOString()
+  }
+];

@@ -321,12 +321,12 @@ export const TasksView: React.FC = () => {
           marginBottom: '1.5rem',
           boxShadow: '0 4px 15px rgba(59, 130, 246, 0.05)'
         }}>
-          <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>✨</div>
+          <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>📋</div>
           <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 0.4rem' }}>
-            لوحة المهام جاهزة وفارغة لإضافة مهامك الحقيقية
+            لوحة المهام فارغة حالياً
           </h3>
           <p style={{ color: '#64748b', fontSize: '0.88rem', maxWidth: '520px', margin: '0 auto 1.35rem', lineHeight: 1.6 }}>
-            تم حذف جميع مهام الأمثلة التجريبية بنجاح! يمكنك الآن بدء تكليف الموظفين، تنظيم طلبيات الورشة والمكتب، ومتابعة خطوات التنفيذ بدقة.
+            يمكنك بدء تكليف الموظفين، تنظيم طلبيات المشغل والمكتب، ومتابعة خطوات التنفيذ بدقة.
           </p>
           <button 
             type="button" 
@@ -334,7 +334,7 @@ export const TasksView: React.FC = () => {
             onClick={() => handleOpenAddModal()}
             style={{ padding: '0.65rem 2rem', fontWeight: 800, fontSize: '0.95rem' }}
           >
-            + إضافة أول مهمة عمل حقيقية الآن
+            + إضافة مهمة عمل جديدة الآن
           </button>
         </div>
       )}

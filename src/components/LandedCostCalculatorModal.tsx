@@ -104,8 +104,8 @@ export const LandedCostCalculatorModal: React.FC<LandedCostCalculatorModalProps>
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content modal-lg" style={{ maxWidth: '820px', maxHeight: '92vh', overflowY: 'auto' }}>
+    <div className="modal-overlay" style={{ zIndex: 10000 }}>
+      <div className="modal-content modal-lg" style={{ maxWidth: '820px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
         
         {/* Modal Header */}
         <div className="modal-header" style={{ borderBottom: '2px solid #e2e8f0', paddingBottom: '0.85rem' }}>
@@ -138,8 +138,8 @@ export const LandedCostCalculatorModal: React.FC<LandedCostCalculatorModalProps>
             <p style={{ margin: 0, fontSize: '0.95rem' }}>{successMessage}</p>
           </div>
         ) : (
-          <form onSubmit={handleSaveToStock}>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', paddingTop: '1rem' }}>
+          <form onSubmit={handleSaveToStock} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', paddingTop: '1rem', overflowY: 'auto', flex: 1, minHeight: 0 }}>
               
               {/* 1. Mode Switcher (Package vs Unit) */}
               <div style={{

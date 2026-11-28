@@ -887,8 +887,8 @@ export const ProductsView: React.FC = () => {
 
       {/* Add / Edit Product Modal */}
       {isProductModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content modal-md">
+        <div className="modal-overlay" style={{ zIndex: 10000 }}>
+          <div className="modal-content modal-md" style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div className="modal-header">
               <h3 style={{ margin: 0, fontWeight: 800 }}>
                 {editingProduct ? '✏️ تعديل بيانات البضاعة' : '📦 إضافة صنف بضاعة جديد إلى المخزن'}
@@ -896,8 +896,8 @@ export const ProductsView: React.FC = () => {
               <button className="modal-close" onClick={() => setIsProductModalOpen(false)}>×</button>
             </div>
             
-            <form onSubmit={handleSubmitProduct}>
-              <div className="modal-body">
+            <form onSubmit={handleSubmitProduct} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
                 
                 <div className="form-group">
                   <label className="form-label">اسم البضاعة أو الصنف *</label>
@@ -1256,8 +1256,8 @@ export const ProductsView: React.FC = () => {
 
       {/* Quick Stock Adjustment Modal */}
       {isAdjustModalOpen && adjustingProduct && (
-        <div className="modal-overlay">
-          <div className="modal-content modal-sm">
+        <div className="modal-overlay" style={{ zIndex: 10000 }}>
+          <div className="modal-content modal-sm" style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div className="modal-header">
               <h3 style={{ margin: 0, fontWeight: 800 }}>
                 ➕/➖ تعديل رصيد: {adjustingProduct.name}
@@ -1265,8 +1265,8 @@ export const ProductsView: React.FC = () => {
               <button className="modal-close" onClick={() => setIsAdjustModalOpen(false)}>×</button>
             </div>
             
-            <form onSubmit={handleSubmitAdjust}>
-              <div className="modal-body">
+            <form onSubmit={handleSubmitAdjust} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
                 <div style={{ padding: '0.75rem', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid var(--border-color)', marginBottom: '1rem', fontSize: '0.85rem' }}>
                   الرصيد الحالي بالمخزن: <strong style={{ color: 'var(--primary-color)', fontSize: '1.1rem' }}>{adjustingProduct.quantity}</strong> {adjustingProduct.unit || 'قطعة'}
                 </div>

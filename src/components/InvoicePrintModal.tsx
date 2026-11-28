@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Invoice } from '../types/accounting';
 import { useAccounting } from '../context/AccountingContext';
+import { DEFAULT_LOGO } from '../assets/logo';
 
 interface InvoicePrintModalProps {
   invoice: Invoice;
@@ -231,8 +232,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid var(--primary-color)', paddingBottom: '1.25rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <img 
-                src={companySettings.logoUrl || '/abc_logo.jpg'} 
+                src={(companySettings.logoUrl && !companySettings.logoUrl.startsWith('/abc_logo')) ? companySettings.logoUrl : DEFAULT_LOGO} 
                 alt="ABC Logo" 
+                onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = DEFAULT_LOGO; }}
                 style={{ width: '85px', height: '85px', objectFit: 'contain', borderRadius: '8px', border: '1px solid var(--border-color)', padding: '4px', backgroundColor: 'white' }} 
               />
               <div>

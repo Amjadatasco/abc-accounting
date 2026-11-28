@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { DEFAULT_LOGO } from '../assets/logo';
 import type { 
   Account, 
   JournalEntry, 
@@ -24,7 +25,8 @@ import {
   initialCompanySettings,
   initialProducts,
   initialAssets,
-  initialQuotations
+  initialQuotations,
+  initialTasks
 } from '../data/initialData';
 
 import { 
@@ -257,23 +259,29 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   });
 
-  const initialTasks: Task[] = [];
-
   const [tasks, setTasks] = useState<Task[]>(() => {
-    const demoTaskIds = new Set(['tsk_1', 'tsk_2', 'tsk_3', 'tsk_4']);
-    const demoTaskNumbers = new Set(['TSK-101', 'TSK-102', 'TSK-103', 'TSK-104']);
     const saved = localStorage.getItem(`${STORAGE_KEY}_tasks`);
-    if (!saved) return [];
+    if (!saved) {
+      localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(initialTasks));
+      return initialTasks;
+    }
     try {
       const parsed: Task[] = JSON.parse(saved);
-      // Clean out demo/example tasks automatically so the tasks board is completely clear
-      const cleaned = parsed.filter(t => !demoTaskIds.has(t.id) && !demoTaskNumbers.has(t.taskNumber));
-      if (cleaned.length !== parsed.length) {
-        localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(cleaned));
+      if (parsed.length === 0) {
+        localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(initialTasks));
+        return initialTasks;
       }
-      return cleaned;
+      // If user had existing tasks, ensure all standard workshop tasks exist as well
+      const existingIds = new Set(parsed.map(t => t.id));
+      const missing = initialTasks.filter(t => !existingIds.has(t.id));
+      if (missing.length > 0) {
+        const merged = [...parsed, ...missing];
+        localStorage.setItem(`${STORAGE_KEY}_tasks`, JSON.stringify(merged));
+        return merged;
+      }
+      return parsed;
     } catch {
-      return [];
+      return initialTasks;
     }
   });
 
@@ -340,8 +348,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       sanitized.email = 'info@abc-prints.com';
     }
 
-    if (!sanitized.logoUrl) {
-      sanitized.logoUrl = '/abc_logo.jpg';
+    if (!sanitized.logoUrl || sanitized.logoUrl === '/abc_logo.jpg' || sanitized.logoUrl.startsWith('/')) {
+      sanitized.logoUrl = DEFAULT_LOGO;
     }
 
     return sanitized as CompanySettings;
