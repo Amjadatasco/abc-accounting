@@ -4,6 +4,45 @@ const fs = require('fs');
 
 let mainWindow = null;
 
+const logFile = path.join(app.getPath('userData'), 'main_debug.log');
+function debugLog(msg) {
+  try {
+    fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch (e) {}
+}
+
+debugLog('App starting. Executable: ' + process.execPath);
+
+// Single instance lock - prevent duplicate processes
+const gotTheLock = app.requestSingleInstanceLock();
+debugLog('Single instance lock acquired: ' + gotTheLock);
+
+if (!gotTheLock) {
+  debugLog('Did not get single instance lock, quitting.');
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    debugLog('second-instance triggered');
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
+function getAppIcon() {
+  const candidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../public/icon.png'),
+    path.join(process.resourcesPath || '', 'icon.png')
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return undefined;
+}
+
 function getBackupsDir() {
   const dir = path.join(app.getPath('documents'), 'ABC_Accounting_Backups');
   if (!fs.existsSync(dir)) {
@@ -17,13 +56,14 @@ function getBackupsDir() {
 }
 
 function createWindow() {
+  debugLog('createWindow called');
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 880,
     minWidth: 1024,
     minHeight: 700,
     title: 'ABC المحاسب - إدارة المطبعة والحسابات',
-    icon: path.join(__dirname, '../public/icon.png'),
+    icon: getAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -37,14 +77,32 @@ function createWindow() {
   // Load production build or dev server
   const isDev = process.env.NODE_ENV === 'development' || process.argv.includes('--dev');
   const distPath = path.join(__dirname, '../dist/index.html');
+  debugLog('isDev: ' + isDev + ', distPath: ' + distPath + ', exists: ' + fs.existsSync(distPath));
 
-  if (isDev && !fs.existsSync(distPath)) {
-    mainWindow.loadURL('http://localhost:5173');
-  } else if (fs.existsSync(distPath)) {
-    mainWindow.loadFile(distPath);
+  if (isDev) {
+    debugLog('Loading dev server URL');
+    mainWindow.loadURL('http://localhost:5173').catch((err) => {
+      debugLog('Dev server failed to load, falling back to distPath: ' + err.message);
+      mainWindow.loadFile(distPath);
+    });
   } else {
-    mainWindow.loadURL('http://localhost:5173');
+    debugLog('Loading file: ' + distPath);
+    mainWindow.loadFile(distPath).catch(err => {
+      debugLog('loadFile failed: ' + err.message);
+    });
   }
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    debugLog('webContents did-finish-load');
+  });
+
+  mainWindow.webContents.on('did-fail-load', (e, code, desc) => {
+    debugLog(`webContents did-fail-load: ${code} - ${desc}`);
+  });
+
+  mainWindow.webContents.on('render-process-gone', (e, details) => {
+    debugLog('render-process-gone: ' + JSON.stringify(details));
+  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -52,6 +110,7 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => {
+    debugLog('mainWindow closed');
     mainWindow = null;
   });
 }
@@ -125,14 +184,17 @@ ipcMain.handle('save-file-dialog', async (_, { defaultName, content }) => {
 });
 
 app.whenReady().then(() => {
+  debugLog('app.whenReady resolved');
   createWindow();
 
   app.on('activate', () => {
+    debugLog('app activate');
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('window-all-closed', () => {
+  debugLog('window-all-closed event fired');
   if (process.platform !== 'darwin') {
     app.quit();
   }
