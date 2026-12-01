@@ -36,6 +36,8 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setEditingSale(null);
     setSaleType(type);
     setSelectedProductId('');
+    setProductSearch('');
+    setIsProductDropdownOpen(false);
     setProductionSource(src);
     setCustomerName('');
     setItemDescription('');
@@ -72,6 +74,8 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setQuantity(firstItem ? String(firstItem.quantity) : '1');
     setUnitPrice(firstItem ? String(firstItem.unitPrice) : '');
     setSelectedProductId(firstItem?.productId || '');
+    setProductSearch('');
+    setIsProductDropdownOpen(false);
     setTotalAmountInput(String(sale.totalAmount || ''));
 
     const savedCost = sale.costPrice !== undefined ? sale.costPrice : firstItem?.costPrice;
@@ -109,6 +113,8 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     }
   }, [modalTrigger]);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [productSearch, setProductSearch] = useState<string>('');
+  const [isProductDropdownOpen, setIsProductDropdownOpen] = useState<boolean>(false);
   const [currency, setCurrency] = useState<Currency>('USD');
   const [customerName, setCustomerName] = useState('');
   const [itemDescription, setItemDescription] = useState('');
@@ -134,6 +140,17 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
   const currentProfitMargin = currentTotalNum > 0 ? (currentProfitNum / currentTotalNum) * 100 : 0;
 
   const selectedProduct = products.find(p => p.id === selectedProductId);
+
+  const filteredSaleProducts = products.filter(p => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.code && p.code.toLowerCase().includes(q)) ||
+      (p.category && p.category.toLowerCase().includes(q)) ||
+      (p.notes && p.notes.toLowerCase().includes(q))
+    );
+  });
 
   const handleProductSelect = (id: string) => {
     setSelectedProductId(id);
@@ -1440,30 +1457,212 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                 {/* 4. Product Selection or Service Description */}
                 {saleType === 'product' && (
                   <div className="form-group" style={{ marginBottom: '1rem', padding: '0.85rem 1rem', backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: 'var(--radius-md)' }}>
-                    <label className="form-label" style={{ fontWeight: 800, color: '#166534', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>📦 اختر البضاعة من المخزن</span>
+                    <label className="form-label" style={{ fontWeight: 800, color: '#166534', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <span>📦 البحث واختيار البضاعة من المخزن</span>
                       <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#15803d' }}>
                         (يتم تعبئة تكلفة رأس المال وسعر البيع وخصم الكمية تلقائياً)
                       </span>
                     </label>
-                    <select
-                      className="form-select"
-                      value={selectedProductId}
-                      onChange={(e) => handleProductSelect(e.target.value)}
-                      style={{ fontWeight: 700, backgroundColor: '#ffffff', borderColor: '#86efac' }}
-                    >
-                      <option value="">-- اختر البضاعة من قائمة المخزن (لتعبئة الأسعار ورأس المال تلقائياً) --</option>
-                      {products.map(p => {
-                        const sym = p.currencySymbol || (p.currency === 'SYP' ? 'ل.س' : '$');
-                        const unitProfit = p.sellingPrice - p.costPrice;
-                        const payerLabel = p.paidBy === 'amjad' ? 'أمجد' : p.paidBy === 'nour' ? 'نور' : 'صندوق الشركة';
-                        return (
-                          <option key={p.id} value={p.id}>
-                            {p.name} (المتوفر: {p.quantity} {p.unit || 'قطعة'} — رأس المال: {sym}{p.costPrice.toLocaleString()} | سعر البيع: {sym}{p.sellingPrice.toLocaleString()} | الربح: +{sym}{unitProfit.toFixed(2)}) [{payerLabel}]
-                          </option>
-                        );
-                      })}
-                    </select>
+
+                    {/* Searchable Product Input Bar */}
+                    <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', position: 'relative' }}>
+                      <div style={{ position: 'relative', flex: 1 }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="🔍 ابحث عن البضاعة بالاسم أو الكود أو التصنيف..."
+                          value={productSearch}
+                          onFocus={() => setIsProductDropdownOpen(true)}
+                          onChange={(e) => {
+                            setProductSearch(e.target.value);
+                            setIsProductDropdownOpen(true);
+                          }}
+                          style={{
+                            fontWeight: 700,
+                            backgroundColor: '#ffffff',
+                            borderColor: '#86efac',
+                            paddingLeft: productSearch ? '2.1rem' : undefined
+                          }}
+                        />
+                        {productSearch && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProductSearch('');
+                              setIsProductDropdownOpen(true);
+                            }}
+                            title="مسح البحث"
+                            style={{
+                              position: 'absolute',
+                              left: '0.5rem',
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              border: 'none',
+                              background: '#e2e8f0',
+                              color: '#334155',
+                              borderRadius: '50%',
+                              width: '22px',
+                              height: '22px',
+                              cursor: 'pointer',
+                              fontWeight: 800,
+                              fontSize: '0.8rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => setIsProductDropdownOpen(prev => !prev)}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderColor: '#86efac',
+                          color: '#166534',
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                          whiteSpace: 'nowrap',
+                          padding: '0.5rem 0.75rem'
+                        }}
+                      >
+                        {isProductDropdownOpen ? 'إخفاء القائمة ▲' : `عرض القائمة (${products.length}) ▼`}
+                      </button>
+
+                      {selectedProductId && (
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => {
+                            handleProductSelect('');
+                            setProductSearch('');
+                            setIsProductDropdownOpen(true);
+                          }}
+                          title="إلغاء اختيار البضاعة"
+                          style={{
+                            backgroundColor: '#fef2f2',
+                            borderColor: '#fca5a5',
+                            color: '#b91c1c',
+                            fontWeight: 700,
+                            fontSize: '0.78rem',
+                            whiteSpace: 'nowrap',
+                            padding: '0.5rem 0.65rem'
+                          }}
+                        >
+                          تغيير ✕
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Searchable Results Dropdown List */}
+                    {(isProductDropdownOpen || productSearch.trim().length > 0) && (
+                      <div style={{
+                        marginTop: '0.5rem',
+                        backgroundColor: '#ffffff',
+                        border: '1.5px solid #86efac',
+                        borderRadius: '8px',
+                        boxShadow: '0 8px 20px rgba(0,0,0,0.1)',
+                        overflow: 'hidden'
+                      }}>
+                        <div style={{
+                          padding: '0.35rem 0.75rem',
+                          backgroundColor: '#f8fafc',
+                          borderBottom: '1px solid #e2e8f0',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: '0.74rem',
+                          color: '#475569',
+                          fontWeight: 700
+                        }}>
+                          <span>
+                            {productSearch.trim()
+                              ? `نتائج البحث: ${filteredSaleProducts.length} من أصل ${products.length} صنف`
+                              : `جميع أصناف المخزن (${products.length})`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsProductDropdownOpen(false)}
+                            style={{ border: 'none', background: 'none', color: '#64748b', cursor: 'pointer', fontWeight: 800, fontSize: '0.75rem' }}
+                          >
+                            إغلاق ✕
+                          </button>
+                        </div>
+
+                        <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
+                          {filteredSaleProducts.length === 0 ? (
+                            <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
+                              لا توجد بضاعة مطابقة للبحث "{productSearch}"
+                            </div>
+                          ) : (
+                            filteredSaleProducts.map(p => {
+                              const sym = p.currencySymbol || (p.currency === 'SYP' ? 'ل.س' : '$');
+                              const unitProfit = p.sellingPrice - p.costPrice;
+                              const payerLabel = p.paidBy === 'amjad' ? 'أمجد' : p.paidBy === 'nour' ? 'نور' : 'صندوق الشركة';
+                              const isSelected = p.id === selectedProductId;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    handleProductSelect(p.id);
+                                    setIsProductDropdownOpen(false);
+                                    setProductSearch('');
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    textAlign: 'right',
+                                    padding: '0.55rem 0.85rem',
+                                    border: 'none',
+                                    borderBottom: '1px solid #f1f5f9',
+                                    backgroundColor: isSelected ? '#dcfce7' : '#ffffff',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '0.2rem',
+                                    transition: 'background-color 0.12s'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    if (!isSelected) e.currentTarget.style.backgroundColor = '#f0fdf4';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    if (!isSelected) e.currentTarget.style.backgroundColor = '#ffffff';
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.86rem' }}>
+                                      {isSelected ? '✅ ' : '📦 '}
+                                      {p.name}
+                                      {p.code ? <span style={{ color: '#64748b', fontWeight: 600, fontSize: '0.75rem', marginRight: '0.35rem' }}>[{p.code}]</span> : null}
+                                    </span>
+                                    <span style={{
+                                      fontSize: '0.74rem',
+                                      fontWeight: 800,
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      backgroundColor: p.quantity > (p.minQuantityAlert || 5) ? '#dcfce7' : p.quantity > 0 ? '#fef3c7' : '#fee2e2',
+                                      color: p.quantity > (p.minQuantityAlert || 5) ? '#15803d' : p.quantity > 0 ? '#b45309' : '#b91c1c'
+                                    }}>
+                                      المتوفر: {p.quantity} {p.unit || 'قطعة'}
+                                    </span>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.75rem', color: '#475569' }}>
+                                    <span>رأس المال: <strong style={{ color: '#92400e' }}>{sym}{p.costPrice.toLocaleString()}</strong></span>
+                                    <span>سعر البيع: <strong style={{ color: '#2563eb' }}>{sym}{p.sellingPrice.toLocaleString()}</strong></span>
+                                    <span>الربح: <strong style={{ color: '#16a34a' }}>+{sym}{unitProfit.toFixed(2)}</strong></span>
+                                    <span style={{ color: '#64748b' }}>[{payerLabel}]</span>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {selectedProduct && (
                       <div style={{

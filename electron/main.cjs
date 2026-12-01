@@ -4,6 +4,13 @@ const fs = require('fs');
 
 let mainWindow = null;
 
+// Apply Chromium flags before app is ready to fix GPU process crashes on some Windows systems
+app.commandLine.appendSwitch('disable-gpu-sandbox');
+app.commandLine.appendSwitch('no-sandbox');
+app.commandLine.appendSwitch('disable-setuid-sandbox');
+// Workaround for Windows Defender / Job Object killing the renderer process
+app.commandLine.appendSwitch('disable-features', 'OutOfBlinkCors');
+
 const logFile = path.join(app.getPath('userData'), 'main_debug.log');
 function debugLog(msg) {
   try {
@@ -64,6 +71,8 @@ function createWindow() {
     minHeight: 700,
     title: 'ABC المحاسب - إدارة المطبعة والحسابات',
     icon: getAppIcon(),
+    show: false, // Don't show until ready-to-show fires
+    backgroundColor: '#f8fafc', // Prevent white flash on load
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -72,6 +81,17 @@ function createWindow() {
       webSecurity: true
     },
     autoHideMenuBar: true
+  });
+
+  // Show window gracefully once ready
+  mainWindow.once('ready-to-show', () => {
+    debugLog('ready-to-show fired, showing window');
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.setTitle('ABC المحاسب - إدارة المطبعة والحسابات');
+    // Bring to foreground on Windows
+    mainWindow.setAlwaysOnTop(true);
+    setTimeout(() => mainWindow.setAlwaysOnTop(false), 1500);
   });
 
   // Load production build or dev server
