@@ -34,7 +34,7 @@ export const ProductsView: React.FC = () => {
   const [costPrice, setCostPrice] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [quantity, setQuantity] = useState('0');
-  const [minQuantityAlert, setMinQuantityAlert] = useState('5');
+  const [minQuantityAlert, setMinQuantityAlert] = useState('0');
   const [paidBy, setPaidBy] = useState<ExpensePayer>('abc');
   const [notes, setNotes] = useState('');
 
@@ -159,7 +159,7 @@ export const ProductsView: React.FC = () => {
     setCostPrice('');
     setSellingPrice('');
     setQuantity('10');
-    setMinQuantityAlert('5');
+    setMinQuantityAlert('0');
     setPaidBy('abc');
     setNotes('');
     setIsProductModalOpen(true);
@@ -181,7 +181,7 @@ export const ProductsView: React.FC = () => {
     setCostPrice(String(p.costPrice || ''));
     setSellingPrice(String(p.sellingPrice || ''));
     setQuantity(String(p.quantity || '0'));
-    setMinQuantityAlert(String(p.minQuantityAlert !== undefined ? p.minQuantityAlert : 5));
+    setMinQuantityAlert(String(p.minQuantityAlert !== undefined ? p.minQuantityAlert : 0));
     setPaidBy(p.paidBy || 'abc');
     setNotes(p.notes || '');
     setIsProductModalOpen(true);

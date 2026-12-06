@@ -257,7 +257,7 @@ export const BatchProductModal: React.FC<BatchProductModalProps> = ({
         costPrice: Math.round(cost * 100) / 100,
         sellingPrice: Math.round(sell * 100) / 100,
         quantity: qty,
-        minQuantityAlert: 5,
+        minQuantityAlert: 0,
         paidBy,
         supplier: supplier.trim() || undefined,
         purchaseInvoiceRef: invoiceRef.trim() || undefined,
