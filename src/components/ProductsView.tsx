@@ -28,6 +28,7 @@ export const ProductsView: React.FC = () => {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [category, setCategory] = useState('');
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [unit, setUnit] = useState('قطعة');
   const [currency, setCurrency] = useState<Currency>('USD');
   const [costPrice, setCostPrice] = useState('');
@@ -131,7 +132,8 @@ export const ProductsView: React.FC = () => {
     setEditingProduct(null);
     setName('');
     setCode(`PRD-${Math.floor(100 + Math.random() * 900)}`);
-    setCategory(allCategoryOptions[0] || 'بضائع عامة');
+    setCategory('');
+    setIsCustomCategory(false);
     setUnit('قطعة');
     setCurrency('USD');
     setCostPrice('');
@@ -148,7 +150,9 @@ export const ProductsView: React.FC = () => {
     setEditingProduct(p);
     setName(p.name);
     setCode(p.code || '');
-    setCategory(p.category || 'بضائع عامة');
+    const existingCat = p.category || 'بضائع عامة';
+    setCategory(existingCat);
+    setIsCustomCategory(!allCategoryOptions.includes(existingCat));
     setUnit(p.unit || 'قطعة');
     setCurrency(p.currency);
     setCostPrice(String(p.costPrice || ''));
@@ -925,20 +929,38 @@ export const ProductsView: React.FC = () => {
 
                   <div className="form-group">
                     <label className="form-label">التصنيف *</label>
-                    <input 
-                      type="text" 
-                      list="categories-datalist"
-                      className="form-input" 
-                      required
-                      placeholder="اختر أو اكتب تصنيفاً..."
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                    />
-                    <datalist id="categories-datalist">
+                    <select
+                      className="form-select"
+                      required={!isCustomCategory}
+                      value={isCustomCategory ? '__other__' : category}
+                      onChange={(e) => {
+                        if (e.target.value === '__other__') {
+                          setIsCustomCategory(true);
+                          setCategory('');
+                        } else {
+                          setIsCustomCategory(false);
+                          setCategory(e.target.value);
+                        }
+                      }}
+                    >
+                      <option value="">-- اختر التصنيف --</option>
                       {allCategoryOptions.map(cat => (
-                        <option key={cat} value={cat} />
+                        <option key={cat} value={cat}>{cat}</option>
                       ))}
-                    </datalist>
+                      <option value="__other__">➕ أخرى (كتابة تصنيف جديد)...</option>
+                    </select>
+                    {isCustomCategory && (
+                      <input
+                        type="text"
+                        className="form-input"
+                        required
+                        autoFocus
+                        placeholder="اكتب اسم التصنيف الجديد..."
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        style={{ marginTop: '0.45rem' }}
+                      />
+                    )}
                   </div>
                 </div>
 
