@@ -48,7 +48,27 @@ const MainApp = () => {
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
   }, []);
 
-  const { companySettings, invoices, journalEntries, tasks, isCloudEnabled } = useAccounting();
+  const {
+    companySettings,
+    invoices,
+    journalEntries,
+    tasks,
+    isCloudEnabled,
+    cloudSyncStatus,
+    cloudSyncMessage,
+    refreshFromCloud,
+  } = useAccounting();
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+
+  const handleManualSync = async () => {
+    if (!isCloudEnabled || isManualSyncing || cloudSyncStatus === 'syncing') return;
+    setIsManualSyncing(true);
+    try {
+      await refreshFromCloud();
+    } finally {
+      setIsManualSyncing(false);
+    }
+  };
   const effectiveLogo = (companySettings.logoUrl && !companySettings.logoUrl.startsWith('/abc_logo') && companySettings.logoUrl !== '/abc_logo.jpg') 
     ? companySettings.logoUrl 
     : DEFAULT_LOGO;
@@ -198,9 +218,29 @@ const MainApp = () => {
 
             {/* Status & Layout Switcher */}
             <div className="top-navbar-meta">
-              <div className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`} title={isCloudEnabled ? 'سحابي متصل' : 'محلي'}>
-                <span>{isCloudEnabled ? '🟢 سحابي ومحفوظ' : '⚪ محلي (Offline)'}</span>
+              <div className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`} title={cloudSyncMessage || (isCloudEnabled ? 'سحابي متصل' : 'محلي')}>
+                <span>{cloudSyncStatus === 'syncing' || isManualSyncing ? '🔄 جاري المزامنة...' : isCloudEnabled ? '🟢 سحابي ومحفوظ' : '⚪ محلي (Offline)'}</span>
               </div>
+              {isCloudEnabled && (
+                <button
+                  type="button"
+                  onClick={handleManualSync}
+                  disabled={isManualSyncing || cloudSyncStatus === 'syncing'}
+                  className="layout-toggle-btn"
+                  title={cloudSyncMessage || 'مزامنة البيانات مع السحابة الآن'}
+                  style={{
+                    backgroundColor: cloudSyncStatus === 'error' ? '#fef2f2' : '#eff6ff',
+                    borderColor: cloudSyncStatus === 'error' ? '#fca5a5' : '#bfdbfe',
+                    color: cloudSyncStatus === 'error' ? '#b91c1c' : '#1d4ed8',
+                    fontWeight: 800,
+                    opacity: isManualSyncing || cloudSyncStatus === 'syncing' ? 0.75 : 1,
+                    cursor: isManualSyncing || cloudSyncStatus === 'syncing' ? 'wait' : 'pointer',
+                  }}
+                >
+                  <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? '⏳' : '🔄'}</span>
+                  <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? 'جاري المزامنة...' : 'مزامنة'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleNavLayout}
