@@ -38,12 +38,32 @@ export const ProductsView: React.FC = () => {
   const [paidBy, setPaidBy] = useState<ExpensePayer>('abc');
   const [notes, setNotes] = useState('');
 
+  // Normalize Arabic text for category deduplication (e.g. "أقلام" & "اقلام")
+  const normalizeArabicCategoryKey = (str: string) =>
+    str
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .toLowerCase();
+
   // Extract unique categories
-  const categories = Array.from(new Set(products.map(p => p.category).filter(Boolean)));
+  const categories = products.map(p => p.category).filter(Boolean);
 
   // Preset categories
   const defaultCategories = ['ألواح بلكسي وروماك ومواد خام', 'مواد طباعة وبودرة', 'أعلام وسواري', 'دروع تكريمية وكرستال', 'ستاندات وإعلانات', 'دفاتر ومطبوعات', 'بضائع عامة'];
-  const allCategoryOptions = Array.from(new Set([...defaultCategories, ...categories]));
+  const allCategoryOptions = Array.from(
+    [...defaultCategories, ...categories].reduce((map, raw) => {
+      const clean = raw.trim().replace(/\s+/g, ' ');
+      if (!clean) return map;
+      const key = normalizeArabicCategoryKey(clean);
+      if (!map.has(key)) {
+        map.set(key, clean);
+      }
+      return map;
+    }, new Map<string, string>()).values()
+  );
 
   // Landed Cost & Pricing Assistant Modal State
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
@@ -115,7 +135,7 @@ export const ProductsView: React.FC = () => {
       (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.notes && p.notes.toLowerCase().includes(searchTerm.toLowerCase()));
 
-    const matchesCategory = selectedCategory === 'all' || p.category === selectedCategory;
+    const matchesCategory = selectedCategory === 'all' || (p.category && normalizeArabicCategoryKey(p.category) === normalizeArabicCategoryKey(selectedCategory));
     const matchesCurrency = selectedCurrency === 'all' || p.currency === selectedCurrency;
     const matchesPayer = selectedPayer === 'all' || (p.paidBy || 'abc') === selectedPayer;
 
@@ -151,8 +171,11 @@ export const ProductsView: React.FC = () => {
     setName(p.name);
     setCode(p.code || '');
     const existingCat = p.category || 'بضائع عامة';
-    setCategory(existingCat);
-    setIsCustomCategory(!allCategoryOptions.includes(existingCat));
+    const matchedCanonicalCat = allCategoryOptions.find(
+      c => normalizeArabicCategoryKey(c) === normalizeArabicCategoryKey(existingCat)
+    );
+    setCategory(matchedCanonicalCat || existingCat);
+    setIsCustomCategory(!matchedCanonicalCat);
     setUnit(p.unit || 'قطعة');
     setCurrency(p.currency);
     setCostPrice(String(p.costPrice || ''));
@@ -178,13 +201,18 @@ export const ProductsView: React.FC = () => {
     const qtyNum = parseFloat(quantity) || 0;
     const minAlertNum = parseFloat(minQuantityAlert) || 0;
     const sym = currency === 'SYP' ? 'ل.س' : '$';
+    const rawCat = category.trim().replace(/\s+/g, ' ');
+    const matchedCat = rawCat
+      ? allCategoryOptions.find(c => normalizeArabicCategoryKey(c) === normalizeArabicCategoryKey(rawCat))
+      : undefined;
+    const finalCategory = matchedCat || rawCat || 'عام';
 
     if (editingProduct) {
       updateProduct({
         ...editingProduct,
         name: nameTrimmed,
         code: code.trim() || undefined,
-        category: category.trim() || 'عام',
+        category: finalCategory,
         unit: unit.trim() || 'قطعة',
         currency,
         currencySymbol: sym,
@@ -199,7 +227,7 @@ export const ProductsView: React.FC = () => {
       addProduct({
         name: nameTrimmed,
         code: code.trim() || undefined,
-        category: category.trim() || 'عام',
+        category: finalCategory,
         unit: unit.trim() || 'قطعة',
         currency,
         currencySymbol: sym,

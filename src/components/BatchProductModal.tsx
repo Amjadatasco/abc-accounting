@@ -39,7 +39,26 @@ export const BatchProductModal: React.FC<BatchProductModalProps> = ({
     'دفاتر ومطبوعات',
     'بضائع عامة'
   ];
-  const allCategoryOptions = Array.from(new Set([...defaultCategories, ...categories]));
+  const normalizeArabicCategoryKey = (str: string) =>
+    str
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .toLowerCase();
+
+  const allCategoryOptions = Array.from(
+    [...defaultCategories, ...categories].reduce((map, raw) => {
+      const clean = raw.trim().replace(/\s+/g, ' ');
+      if (!clean) return map;
+      const key = normalizeArabicCategoryKey(clean);
+      if (!map.has(key)) {
+        map.set(key, clean);
+      }
+      return map;
+    }, new Map<string, string>()).values()
+  );
 
   const [supplier, setSupplier] = useState('');
   const [invoiceRef, setInvoiceRef] = useState('');
