@@ -11,7 +11,7 @@ interface SalesViewProps {
 }
 
 export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigger }) => {
-  const { invoices, contacts, products, addInvoice, updateInvoice, markInvoicePaid, deleteInvoice, addContact, addExpense, accounts } = useAccounting();
+  const { invoices, contacts, products, addInvoice, updateInvoice, markInvoicePaid, deleteInvoice, addContact, addExpense, accounts, globalExchangeRate } = useAccounting();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSale, setEditingSale] = useState<Invoice | null>(null);
@@ -55,7 +55,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setExternalCost('');
     setExternalPaymentMethod('cash');
     setAutoRecordExpense(true);
-    setExchangeRate(localStorage.getItem('last_dollar_rate') || '14800');
+    setExchangeRate(String(globalExchangeRate));
     setSaleDate(new Date().toISOString().split('T')[0]);
     setIsModalOpen(true);
   };
@@ -65,7 +65,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setSaleType(sale.saleType || (sale.productionSource === 'external' ? 'external' : 'service'));
     setProductionSource(sale.productionSource || 'uv');
     setCurrency(sale.currency || 'USD');
-    setExchangeRate(sale.exchangeRate ? String(sale.exchangeRate) : (localStorage.getItem('last_dollar_rate') || '14800'));
+    setExchangeRate(sale.exchangeRate ? String(sale.exchangeRate) : String(globalExchangeRate));
     setCustomerName(sale.customerName || '');
     setSaleDate(sale.date || new Date().toISOString().split('T')[0]);
 
@@ -129,10 +129,10 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
   const [saleDate, setSaleDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
-  const [exchangeRate, setExchangeRate] = useState<string>(() => localStorage.getItem('last_dollar_rate') || '14800');
+  const [exchangeRate, setExchangeRate] = useState<string>(() => String(globalExchangeRate));
 
   const currSym = currency === 'SYP' ? 'ل.س' : '$';
-  const currentRateNum = parseFloat(exchangeRate) || 14800;
+  const currentRateNum = editingSale ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
   const currentTotalNum = parseFloat(totalAmountInput) || ((parseFloat(quantity) || 1) * (parseFloat(unitPrice) || 0));
   const currentUnitCostNum = parseFloat(costPrice) || 0;
   const currentTotalCostNum = parseFloat(totalCostInput) || ((parseFloat(quantity) || 1) * currentUnitCostNum);
@@ -370,7 +370,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     const productPayer = selectedProduct?.paidBy || editingSale?.productPayer;
 
     const invoiceNumber = editingSale ? editingSale.invoiceNumber : `INV-${Date.now().toString().slice(-6)}`;
-    const finalRate = parseFloat(exchangeRate) || 14800;
+    const finalRate = editingSale ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
     const finalEquivalent = currency === 'USD'
       ? totalAmount * finalRate
       : finalRate > 0 ? totalAmount / finalRate : 0;
@@ -1242,53 +1242,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                   </div>
 
                   {/* Second row: Exchange rate input field */}
-                  <div style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: '#fefce8',
-                    borderRadius: '8px',
-                    border: '1.5px solid #fde047',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.75rem'
-                  }}>
-                    <div>
-                      <label style={{ fontWeight: 800, fontSize: '0.9rem', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.35rem', margin: 0 }}>
-                        <span>💵 سعر صرف الدولار اليوم (مقابل الليرة السورية) *</span>
-                      </label>
-                      <span style={{ fontSize: '0.76rem', color: '#a16207' }}>
-                        أدخل قيمة الليرة السورية لـ 1 دولار اليوم لمعادلة المبالغ وحفظها بدقة
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <input 
-                        type="number" 
-                        step="any"
-                        className="form-input" 
-                        style={{ 
-                          width: '135px', 
-                          fontWeight: 800, 
-                          textAlign: 'center', 
-                          fontSize: '1rem', 
-                          backgroundColor: 'white',
-                          borderColor: '#fde047',
-                          color: '#854d0e'
-                        }}
-                        value={exchangeRate} 
-                        onChange={(e) => {
-                          setExchangeRate(e.target.value);
-                          localStorage.setItem('last_dollar_rate', e.target.value);
-                        }}
-                        placeholder="14800"
-                        required
-                      />
-                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#854d0e' }}>ل.س / $</span>
-                    </div>
-                  </div>
-
-                  {/* Live Conversion Preview */}
+                  {/* Live Conversion Preview (uses global exchange rate from top bar for new entries) */}
                   {currentTotalNum > 0 && (
                     <div style={{
                       padding: '0.5rem 0.85rem',

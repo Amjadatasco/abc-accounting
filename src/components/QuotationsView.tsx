@@ -22,7 +22,8 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
     updateQuotation, 
     deleteQuotation, 
     convertQuotationToInvoice,
-    addContact 
+    addContact,
+    globalExchangeRate 
   } = useAccounting();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -52,7 +53,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
   const [quotationDate, setQuotationDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [validityDays, setValidityDays] = useState('7');
   const [currency, setCurrency] = useState<Currency>('USD');
-  const [exchangeRate, setExchangeRate] = useState<string>(() => localStorage.getItem('last_dollar_rate') || '14800');
+  const [exchangeRate, setExchangeRate] = useState<string>(() => String(globalExchangeRate));
   const [productionSource, setProductionSource] = useState<ProductionSource>('uv');
   const [status, setStatus] = useState<QuotationStatus>('draft');
   const [deliveryTime, setDeliveryTime] = useState('خلال 2 إلى 4 أيام عمل من تاريخ اعتماد التصميم النهائي');
@@ -67,7 +68,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
   ]);
 
   const currSym = currency === 'SYP' ? 'ل.س' : '$';
-  const currentRateNum = parseFloat(exchangeRate) || 14800;
+  const currentRateNum = editingQuotation ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
 
   // Presets for quick suggestions
   const servicePresets = [
@@ -132,7 +133,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
     setQuotationDate(new Date().toISOString().split('T')[0]);
     setValidityDays('7');
     setCurrency('USD');
-    setExchangeRate(localStorage.getItem('last_dollar_rate') || '14800');
+    setExchangeRate(String(globalExchangeRate));
     setProductionSource('uv');
     setStatus('draft');
     setDeliveryTime('خلال 2 إلى 4 أيام عمل من تاريخ اعتماد التصميم النهائي');
@@ -155,7 +156,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
     setQuotationDate(quote.date || new Date().toISOString().split('T')[0]);
     setValidityDays(String(quote.validityDays || 7));
     setCurrency(quote.currency || 'USD');
-    setExchangeRate(String(quote.exchangeRate || localStorage.getItem('last_dollar_rate') || 14800));
+    setExchangeRate(String(quote.exchangeRate || globalExchangeRate));
     setProductionSource(quote.productionSource || 'uv');
     setStatus(quote.status || 'draft');
     setDeliveryTime(quote.deliveryTime || '');
@@ -225,7 +226,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
       });
     }
 
-    const finalRate = parseFloat(exchangeRate) || 14800;
+    const finalRate = editingQuotation ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
     const finalEquivalent = currency === 'USD' 
       ? grandTotal * finalRate 
       : finalRate > 0 ? grandTotal / finalRate : 0;
@@ -786,52 +787,6 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ onNavigateToInvo
                       >
                         🇸🇾 ليرة سورية (ل.س)
                       </button>
-                    </div>
-                  </div>
-
-                  <div style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: '#fefce8',
-                    borderRadius: '8px',
-                    border: '1.5px solid #fde047',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.75rem'
-                  }}>
-                    <div>
-                      <label style={{ fontWeight: 800, fontSize: '0.9rem', color: '#854d0e', margin: 0 }}>
-                        💵 سعر صرف الدولار اليوم (مقابل الليرة السورية):
-                      </label>
-                      <span style={{ fontSize: '0.76rem', color: '#a16207', display: 'block' }}>
-                        لتثبيت معادل المبلغ بدقة في ورقة عرض السعر
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <input 
-                        type="number" 
-                        step="any"
-                        className="form-input" 
-                        style={{ 
-                          width: '135px', 
-                          fontWeight: 800, 
-                          textAlign: 'center', 
-                          fontSize: '1rem', 
-                          backgroundColor: 'white',
-                          borderColor: '#fde047',
-                          color: '#854d0e'
-                        }}
-                        value={exchangeRate} 
-                        onChange={(e) => {
-                          setExchangeRate(e.target.value);
-                          localStorage.setItem('last_dollar_rate', e.target.value);
-                        }}
-                        placeholder="14800"
-                        required
-                      />
-                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#854d0e' }}>ل.س / $</span>
                     </div>
                   </div>
                 </div>

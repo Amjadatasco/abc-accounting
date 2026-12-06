@@ -3,7 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Currency, ExpensePayer, ExpenseBill } from '../types/accounting';
 
 export const ExpensesView: React.FC = () => {
-  const { expenses, products, accounts, contacts, addExpense, updateExpense, deleteExpense, addContact, addAccount, addAsset } = useAccounting();
+  const { expenses, products, accounts, contacts, addExpense, updateExpense, deleteExpense, addContact, addAccount, addAsset, globalExchangeRate } = useAccounting();
 
   // Sub-pages / Tabs
   const [activeTab, setActiveTab] = useState<'all' | 'abc' | 'amjad' | 'nour' | 'reconciliation'>('all');
@@ -21,7 +21,7 @@ export const ExpensesView: React.FC = () => {
   const [expenseCurrency, setExpenseCurrency] = useState<Currency>('USD');
   const expCurrSym = expenseCurrency === 'SYP' ? 'ل.س' : '$';
   const [paidBy, setPaidBy] = useState<ExpensePayer>('abc');
-  const [exchangeRate, setExchangeRate] = useState<string>(() => localStorage.getItem('last_dollar_rate') || '14800');
+  const [exchangeRate, setExchangeRate] = useState<string>(() => String(globalExchangeRate));
   const [vendorName, setVendorName] = useState('');
   const [accountId, setAccountId] = useState('');
   const [isCustomAccount, setIsCustomAccount] = useState(false);
@@ -45,7 +45,7 @@ export const ExpensesView: React.FC = () => {
     ? (selectedAccount.category === 'asset' || selectedAccount.code.startsWith('12')) 
     : (isCustomAccount && customAccountCategory === 'asset');
 
-  const currentRateNum = parseFloat(exchangeRate) || 14800;
+  const currentRateNum = editingExpense ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
   const currentAmountNum = parseFloat(amount) || 0;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -135,7 +135,7 @@ export const ExpensesView: React.FC = () => {
     }
 
     const finalAmount = parseFloat(amount) || 0;
-    const finalRate = parseFloat(exchangeRate) || 14800;
+    const finalRate = editingExpense ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
     const finalEquivalent = expenseCurrency === 'USD'
       ? finalAmount * finalRate
       : finalRate > 0 ? finalAmount / finalRate : 0;
@@ -474,7 +474,7 @@ export const ExpensesView: React.FC = () => {
     setEditingExpense(exp);
     setExpenseCurrency(exp.currency || 'USD');
     setPaidBy(exp.paidBy || 'abc');
-    setExchangeRate(String(exp.exchangeRate || 14800));
+    setExchangeRate(String(exp.exchangeRate || globalExchangeRate));
     setVendorName(exp.vendorName || '');
     setAccountId(exp.accountId || '');
     setIsCustomAccount(false);
@@ -708,39 +708,7 @@ export const ExpensesView: React.FC = () => {
                 </p>
               </div>
 
-              {/* Today's Exchange Rate Box */}
-              <div style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.6rem', 
-                backgroundColor: 'white', 
-                padding: '0.5rem 0.85rem', 
-                borderRadius: 'var(--radius-md)', 
-                border: '1.5px solid var(--border-color)',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-              }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-dark)' }}>
-                  سعر صرف الدولار اليوم:
-                </span>
-                <input 
-                  type="number"
-                  style={{ 
-                    width: '110px', 
-                    padding: '0.25rem 0.5rem', 
-                    fontWeight: 800, 
-                    textAlign: 'center', 
-                    borderRadius: '4px', 
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.95rem'
-                  }}
-                  value={exchangeRate}
-                  onChange={(e) => {
-                    setExchangeRate(e.target.value);
-                    localStorage.setItem('last_dollar_rate', e.target.value);
-                  }}
-                />
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>ل.س / $</span>
-              </div>
+              {/* Global exchange rate is controlled from the top bar */}
             </div>
 
             {/* Unified reconciliation cards */}
@@ -1626,73 +1594,31 @@ export const ExpensesView: React.FC = () => {
                 </div>
 
                 {/* Today's Dollar Exchange Rate Box in Modal */}
-                <div style={{
-                  marginBottom: '1.25rem',
-                  padding: '0.9rem 1.15rem',
-                  backgroundColor: '#fefce8',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1.5px solid #fde047'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: currentAmountNum > 0 ? '0.65rem' : 0 }}>
-                    <div>
-                      <label style={{ fontWeight: 800, fontSize: '0.92rem', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.35rem', margin: 0 }}>
-                        <span>💵 سعر صرف الدولار اليوم (مقابل الليرة السورية) *</span>
-                      </label>
-                      <span style={{ fontSize: '0.76rem', color: '#a16207' }}>
-                        لمعرفة سعر الصرف في هذا اليوم بدقة ولتسهيل جرد ومطابقة حسابات الشركاء لاحقاً
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <input 
-                        type="number" 
-                        step="any"
-                        className="form-input" 
-                        style={{ 
-                          width: '130px', 
-                          fontWeight: 800, 
-                          textAlign: 'center', 
-                          fontSize: '1rem', 
-                          backgroundColor: 'white',
-                          borderColor: '#fde047'
-                        }}
-                        value={exchangeRate} 
-                        onChange={(e) => {
-                          setExchangeRate(e.target.value);
-                          localStorage.setItem('last_dollar_rate', e.target.value);
-                        }}
-                        placeholder="14800"
-                        required
-                      />
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#854d0e' }}>ل.س / $</span>
-                    </div>
+                {/* Live Conversion Notice (uses global exchange rate from top bar for new entries) */}
+                {currentAmountNum > 0 && (
+                  <div style={{
+                    marginBottom: '1.25rem',
+                    padding: '0.65rem 0.95rem',
+                    backgroundColor: '#fefce8',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1.5px solid #fde047',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: '0.84rem',
+                    fontWeight: 700
+                  }}>
+                    <span style={{ color: '#713f12' }}>
+                      {expenseCurrency === 'USD' ? '🇸🇾 المعادل بالليرة السورية:' : '💵 المعادل بالدولار الأمريكي:'}
+                    </span>
+                    <span style={{ color: '#854d0e', fontSize: '0.95rem', fontWeight: 800 }}>
+                      {expenseCurrency === 'USD' 
+                        ? `${(currentAmountNum * currentRateNum).toLocaleString()} ل.س`
+                        : `$ ${(currentRateNum > 0 ? currentAmountNum / currentRateNum : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      }
+                    </span>
                   </div>
-
-                  {/* Live Conversion Notice */}
-                  {currentAmountNum > 0 && (
-                    <div style={{
-                      padding: '0.5rem 0.85rem',
-                      backgroundColor: 'white',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid #fde047',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: '0.84rem',
-                      fontWeight: 700
-                    }}>
-                      <span style={{ color: '#713f12' }}>
-                        {expenseCurrency === 'USD' ? '🇸🇾 المعادل بالليرة السورية:' : '💵 المعادل بالدولار الأمريكي:'}
-                      </span>
-                      <span style={{ color: '#854d0e', fontSize: '0.95rem', fontWeight: 800 }}>
-                        {expenseCurrency === 'USD' 
-                          ? `${(currentAmountNum * currentRateNum).toLocaleString()} ل.س`
-                          : `$ ${(currentRateNum > 0 ? currentAmountNum / currentRateNum : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                        }
-                      </span>
-                    </div>
-                  )}
-                </div>
+                )}
 
                 <div className="form-group">
                   <label className="form-label">اسم المورد / الجهة المستلمة (اكتب الاسم أو اختره) *</label>

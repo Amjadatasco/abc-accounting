@@ -55,6 +55,8 @@ interface AccountingContextType {
   quotations: Quotation[];
   tasks: Task[];
   companySettings: CompanySettings;
+  globalExchangeRate: number;
+  setGlobalExchangeRate: (rate: number) => void;
   
   // Cloud Sync
   cloudSyncStatus: 'disconnected' | 'connecting' | 'connected' | 'syncing' | 'error';
@@ -415,6 +417,19 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Cloud Sync State
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'syncing' | 'error'>('disconnected');
   const [cloudSyncMessage, setCloudSyncMessage] = useState<string>('');
+
+  // Global Exchange Rate (applies only to new entries created after updating)
+  const [globalExchangeRate, setGlobalExchangeRateState] = useState<number>(() => {
+    const saved = parseFloat(localStorage.getItem('last_dollar_rate') || '14800');
+    return !isNaN(saved) && saved > 0 ? saved : 14800;
+  });
+
+  const setGlobalExchangeRate = (rate: number) => {
+    if (!isNaN(rate) && rate > 0) {
+      setGlobalExchangeRateState(rate);
+      localStorage.setItem('last_dollar_rate', String(rate));
+    }
+  };
   const [isCloudEnabled, setIsCloudEnabled] = useState<boolean>(() => getSupabaseConfig().isConfigured);
 
   // Background Cloud Sync Helpers (Non-blocking optimistic updates)
@@ -2072,6 +2087,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       assets,
       quotations,
       companySettings,
+      globalExchangeRate,
+      setGlobalExchangeRate,
       cloudSyncStatus,
       cloudSyncMessage,
       isCloudEnabled,

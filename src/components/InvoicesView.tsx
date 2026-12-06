@@ -15,7 +15,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   onCloseModal: externalCloseModal,
   onOpenModal: externalOpenModal
 }) => {
-  const { invoices, contacts, addInvoice, updateInvoice, markInvoicePaid, deleteInvoice, addContact } = useAccounting();
+  const { invoices, contacts, addInvoice, updateInvoice, markInvoicePaid, deleteInvoice, addContact, globalExchangeRate } = useAccounting();
 
   const [internalModalOpen, setInternalModalOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
@@ -50,8 +50,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const [notes, setNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [initialPaid, setInitialPaid] = useState('0');
-  const [exchangeRate, setExchangeRate] = useState<string>(() => localStorage.getItem('last_dollar_rate') || '14800');
-  const currentRateNum = parseFloat(exchangeRate) || 14800;
+  const [exchangeRate, setExchangeRate] = useState<string>(() => String(globalExchangeRate));
+  const currentRateNum = editingInvoice ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
 
   const customers = contacts.filter(c => c.type === 'customer' || c.type === 'both');
 
@@ -107,7 +107,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     setNotes('');
     setInternalNotes('');
     setInitialPaid('0');
-    setExchangeRate(localStorage.getItem('last_dollar_rate') || '14800');
+    setExchangeRate(String(globalExchangeRate));
     setModalOpen(true);
   };
 
@@ -115,7 +115,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     setEditingInvoice(inv);
     setInvoiceCurrency(inv.currency || 'USD');
     setInvoiceSource(inv.productionSource || 'uv');
-    setExchangeRate(inv.exchangeRate ? String(inv.exchangeRate) : (localStorage.getItem('last_dollar_rate') || '14800'));
+    setExchangeRate(inv.exchangeRate ? String(inv.exchangeRate) : String(globalExchangeRate));
     setCustomerNameInput(inv.customerName || '');
     setDate(inv.date || new Date().toISOString().split('T')[0]);
     setDueDate(inv.dueDate || inv.date || new Date().toISOString().split('T')[0]);
@@ -161,7 +161,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
     const paid = parseFloat(initialPaid) || 0;
     const status = paid >= grandTotal ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
-    const finalRate = parseFloat(exchangeRate) || 14800;
+    const finalRate = editingInvoice ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
     const finalEquivalent = invoiceCurrency === 'USD'
       ? grandTotal * finalRate
       : finalRate > 0 ? grandTotal / finalRate : 0;
@@ -542,54 +542,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Second row: Exchange rate input field */}
-                  <div style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: '#fefce8',
-                    borderRadius: '8px',
-                    border: '1.5px solid #fde047',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.75rem'
-                  }}>
-                    <div>
-                      <label style={{ fontWeight: 800, fontSize: '0.9rem', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.35rem', margin: 0 }}>
-                        <span>💵 سعر صرف الدولار اليوم (مقابل الليرة السورية) *</span>
-                      </label>
-                      <span style={{ fontSize: '0.76rem', color: '#a16207' }}>
-                        أدخل قيمة الليرة السورية لـ 1 دولار اليوم لمعادلة الفاتورة بدقة
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <input 
-                        type="number" 
-                        step="any"
-                        className="form-input" 
-                        style={{ 
-                          width: '135px', 
-                          fontWeight: 800, 
-                          textAlign: 'center', 
-                          fontSize: '1rem', 
-                          backgroundColor: 'white',
-                          borderColor: '#fde047',
-                          color: '#854d0e'
-                        }}
-                        value={exchangeRate} 
-                        onChange={(e) => {
-                          setExchangeRate(e.target.value);
-                          localStorage.setItem('last_dollar_rate', e.target.value);
-                        }}
-                        placeholder="14800"
-                        required
-                      />
-                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#854d0e' }}>ل.س / $</span>
-                    </div>
-                  </div>
-
-                  {/* Live Conversion Preview */}
+                  {/* Live Conversion Preview (uses global exchange rate from top bar for new entries) */}
                   {grandTotal > 0 && (
                     <div style={{
                       padding: '0.5rem 0.85rem',

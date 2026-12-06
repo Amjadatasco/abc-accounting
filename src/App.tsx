@@ -17,6 +17,7 @@ import { SettingsView } from './components/SettingsView';
 import { BackupModal } from './components/BackupModal';
 import { InstallDesktopModal } from './components/InstallDesktopModal';
 import { TasksView } from './components/TasksView';
+import { saveLiveSyncFileToComputer } from './utils/localSyncFile';
 import type { ProductionSource } from './types/accounting';
 
 const MainApp = () => {
@@ -57,14 +58,39 @@ const MainApp = () => {
     cloudSyncStatus,
     cloudSyncMessage,
     refreshFromCloud,
+    exportDataJSON,
+    globalExchangeRate,
+    setGlobalExchangeRate,
   } = useAccounting();
   const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [syncSavedNotice, setSyncSavedNotice] = useState<string | null>(null);
+  const [rateInput, setRateInput] = useState<string>(() => String(globalExchangeRate));
+
+  useEffect(() => {
+    setRateInput(String(globalExchangeRate));
+  }, [globalExchangeRate]);
+
+  const handleGlobalRateChange = (val: string) => {
+    setRateInput(val);
+    const num = parseFloat(val);
+    if (!isNaN(num) && num > 0) {
+      setGlobalExchangeRate(num);
+    }
+  };
 
   const handleManualSync = async () => {
-    if (!isCloudEnabled || isManualSyncing || cloudSyncStatus === 'syncing') return;
+    if (isManualSyncing || cloudSyncStatus === 'syncing') return;
     setIsManualSyncing(true);
     try {
-      await refreshFromCloud();
+      if (isCloudEnabled) {
+        await refreshFromCloud();
+      }
+      const jsonSnapshot = exportDataJSON();
+      const saveRes = await saveLiveSyncFileToComputer(jsonSnapshot);
+      if (saveRes.success) {
+        setSyncSavedNotice(`تم تحديث الملف: ${saveRes.location}`);
+        setTimeout(() => setSyncSavedNotice(null), 3500);
+      }
     } finally {
       setIsManualSyncing(false);
     }
@@ -216,31 +242,65 @@ const MainApp = () => {
               </button>
             </div>
 
-            {/* Status & Layout Switcher */}
+            {/* Status, Global Exchange Rate & Layout Switcher */}
             <div className="top-navbar-meta">
+              <div
+                title="سعر الصرف المعتمد — يطبق على كل إدخال جديد بعد تعديل السعر فقط (ولا يغير السجلات القديمة)"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: '#fffbeb',
+                  border: '1.5px solid #fcd34d',
+                  borderRadius: '8px',
+                  padding: '0.25rem 0.55rem',
+                  fontSize: '0.8rem',
+                  fontWeight: 800,
+                  color: '#92400e',
+                }}
+              >
+                <span>💵 1$ =</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  value={rateInput}
+                  onChange={(e) => handleGlobalRateChange(e.target.value)}
+                  style={{
+                    width: '78px',
+                    padding: '0.15rem 0.35rem',
+                    borderRadius: '5px',
+                    border: '1px solid #f59e0b',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    textAlign: 'center',
+                  }}
+                />
+                <span>ل.س</span>
+              </div>
               <div className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`} title={cloudSyncMessage || (isCloudEnabled ? 'سحابي متصل' : 'محلي')}>
                 <span>{cloudSyncStatus === 'syncing' || isManualSyncing ? '🔄 جاري المزامنة...' : isCloudEnabled ? '🟢 سحابي ومحفوظ' : '⚪ محلي (Offline)'}</span>
               </div>
-              {isCloudEnabled && (
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  disabled={isManualSyncing || cloudSyncStatus === 'syncing'}
-                  className="layout-toggle-btn"
-                  title={cloudSyncMessage || 'مزامنة البيانات مع السحابة الآن'}
-                  style={{
-                    backgroundColor: cloudSyncStatus === 'error' ? '#fef2f2' : '#eff6ff',
-                    borderColor: cloudSyncStatus === 'error' ? '#fca5a5' : '#bfdbfe',
-                    color: cloudSyncStatus === 'error' ? '#b91c1c' : '#1d4ed8',
-                    fontWeight: 800,
-                    opacity: isManualSyncing || cloudSyncStatus === 'syncing' ? 0.75 : 1,
-                    cursor: isManualSyncing || cloudSyncStatus === 'syncing' ? 'wait' : 'pointer',
-                  }}
-                >
-                  <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? '⏳' : '🔄'}</span>
-                  <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? 'جاري المزامنة...' : 'مزامنة'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleManualSync}
+                disabled={isManualSyncing || cloudSyncStatus === 'syncing'}
+                className="layout-toggle-btn"
+                title={syncSavedNotice || cloudSyncMessage || 'مزامنة السحابة + تحديث ملف النسخة المحفوظ على الكمبيوتر'}
+                style={{
+                  backgroundColor: syncSavedNotice ? '#ecfdf5' : cloudSyncStatus === 'error' ? '#fef2f2' : '#eff6ff',
+                  borderColor: syncSavedNotice ? '#86efac' : cloudSyncStatus === 'error' ? '#fca5a5' : '#bfdbfe',
+                  color: syncSavedNotice ? '#15803d' : cloudSyncStatus === 'error' ? '#b91c1c' : '#1d4ed8',
+                  fontWeight: 800,
+                  opacity: isManualSyncing || cloudSyncStatus === 'syncing' ? 0.75 : 1,
+                  cursor: isManualSyncing || cloudSyncStatus === 'syncing' ? 'wait' : 'pointer',
+                }}
+              >
+                <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? '⏳' : syncSavedNotice ? '✅' : '🔄'}</span>
+                <span>{isManualSyncing || cloudSyncStatus === 'syncing' ? 'جاري المزامنة...' : syncSavedNotice ? 'تم الحفظ والمزامنة' : 'مزامنة'}</span>
+              </button>
               <button
                 type="button"
                 onClick={toggleNavLayout}
@@ -307,7 +367,7 @@ const MainApp = () => {
           {/* Cloud Status Indicator */}
           <div 
             style={{ 
-              margin: '0.2rem 0.25rem 0.5rem', 
+              margin: '0.2rem 0.25rem 0.4rem', 
               padding: '0.35rem 0.5rem', 
               borderRadius: '6px', 
               backgroundColor: isCloudEnabled ? '#f0fdf4' : '#f8fafc', 
@@ -323,6 +383,46 @@ const MainApp = () => {
             <span style={{ color: isCloudEnabled ? '#15803d' : '#64748b', fontWeight: 800 }}>
               {isCloudEnabled ? '🟢 سحابي (متصل ومحفوظ)' : '⚪ محلي (Offline)'}
             </span>
+          </div>
+
+          {/* Global Exchange Rate in Sidebar */}
+          <div
+            title="سعر الصرف المعتمد للإدخالات الجديدة فقط"
+            style={{
+              margin: '0 0.25rem 0.55rem',
+              padding: '0.35rem 0.5rem',
+              borderRadius: '6px',
+              backgroundColor: '#fffbeb',
+              border: '1px solid #fcd34d',
+              fontSize: '0.75rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.3rem',
+              fontWeight: 800,
+              color: '#92400e',
+            }}
+          >
+            <span>💵 1$ =</span>
+            <input
+              type="number"
+              min="1"
+              step="any"
+              value={rateInput}
+              onChange={(e) => handleGlobalRateChange(e.target.value)}
+              style={{
+                width: '72px',
+                padding: '0.1rem 0.3rem',
+                borderRadius: '4px',
+                border: '1px solid #f59e0b',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                fontWeight: 800,
+                fontSize: '0.76rem',
+                textAlign: 'center',
+              }}
+            />
+            <span>ل.س</span>
           </div>
 
           <nav className="nav-menu">

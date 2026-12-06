@@ -25,28 +25,11 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
     addInvoice, 
     addExpense,
     addQuotation, 
-    addContact 
+    addContact,
+    globalExchangeRate 
   } = useAccounting();
 
-  // Exchange Rate resolution (supports 141.5 shorthand -> 14,150 SYP / $)
-  const [exchangeRateInput, setExchangeRateInput] = useState<string>(() => {
-    return localStorage.getItem('last_dollar_rate') || '14150';
-  });
-
-  const effectiveRate = useMemo(() => {
-    let r = parseFloat(exchangeRateInput) || 14150;
-    if (r < 500) r = r * 100;
-    return r;
-  }, [exchangeRateInput]);
-
-  const handleRateChange = (val: string) => {
-    setExchangeRateInput(val);
-    const num = parseFloat(val);
-    if (!isNaN(num) && num > 0) {
-      const full = num < 500 ? num * 100 : num;
-      localStorage.setItem('last_dollar_rate', String(full));
-    }
-  };
+  const effectiveRate = globalExchangeRate < 500 ? globalExchangeRate * 100 : globalExchangeRate;
 
   // Active Sub-Tab: DTF | UV | Flex | Vinyl | LED | Orders
   const [activeSubTab, setActiveSubTab] = useState<'dtf' | 'uv' | 'flex' | 'vinyl' | 'led' | 'orders'>('dtf');
@@ -537,43 +520,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           </div>
         </div>
 
-        {/* Currency & Market Rate Badge */}
+        {/* Navigation Shortcut (Global Exchange Rate is controlled from top bar) */}
         <div className="flex ai-center gap-12">
-          <div style={{
-            background: 'linear-gradient(135deg, #fffdf2 0%, #fff9db 100%)',
-            border: '1.5px solid #ffd43b',
-            borderRadius: '10px',
-            padding: '8px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            boxShadow: '0 2px 8px rgba(245,159,0,0.1)'
-          }}>
-            <span style={{ fontSize: '1.2rem' }}>💵</span>
-            <div>
-              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b03a0a' }}>سعر الصرف المعتمد للعمليات</div>
-              <div className="flex ai-center gap-6" style={{ marginTop: '2px' }}>
-                <span style={{ fontSize: '0.9rem', fontWeight: 900, color: '#1a1d2e', direction: 'ltr' }}>1$ =</span>
-                <input
-                  type="text"
-                  value={exchangeRateInput}
-                  onChange={(e) => handleRateChange(e.target.value)}
-                  style={{
-                    width: '90px',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    border: '1px solid #fab005',
-                    fontWeight: 900,
-                    fontSize: '0.95rem',
-                    textAlign: 'center',
-                    background: '#ffffff'
-                  }}
-                />
-                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#b03a0a' }}>ل.س</span>
-              </div>
-            </div>
-          </div>
-
           {onNavigateToSalesWithSource && (
             <button
               className="btn btn-outline btn-sm"
