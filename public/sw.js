@@ -1,5 +1,5 @@
 // Service Worker for ABC Accounting App
-const CACHE_NAME = 'abc-accounting-v2';
+const CACHE_NAME = 'abc-accounting-v3';
 
 const STATIC_ASSETS = [
   '/',
@@ -33,6 +33,22 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.origin) return;
+
+  // Network-first for HTML/navigation so updates appear immediately on refresh
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
