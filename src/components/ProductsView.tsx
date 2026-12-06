@@ -5,7 +5,7 @@ import { LandedCostCalculatorModal } from './LandedCostCalculatorModal';
 import { BatchProductModal } from './BatchProductModal';
 
 export const ProductsView: React.FC = () => {
-  const { products, addProduct, addBatchProducts, updateProduct, updateProductPayer, deleteProduct, adjustProductStock } = useAccounting();
+  const { products, contacts, addProduct, addBatchProducts, updateProduct, updateProductPayer, deleteProduct, adjustProductStock, addContact } = useAccounting();
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -36,7 +36,16 @@ export const ProductsView: React.FC = () => {
   const [quantity, setQuantity] = useState('0');
   const [minQuantityAlert, setMinQuantityAlert] = useState('0');
   const [paidBy, setPaidBy] = useState<ExpensePayer>('abc');
+  const [supplier, setSupplier] = useState('');
   const [notes, setNotes] = useState('');
+
+  // Saved suppliers from contacts (vendors) + existing products
+  const allSupplierOptions = Array.from(
+    new Set([
+      ...contacts.filter(c => c.type === 'vendor' || c.type === 'both').map(c => c.name.trim()).filter(Boolean),
+      ...products.map(p => (p.supplier || '').trim()).filter(Boolean),
+    ])
+  );
 
   // Normalize Arabic text for category deduplication (e.g. "أقلام" & "اقلام")
   const normalizeArabicCategoryKey = (str: string) =>
@@ -133,6 +142,7 @@ export const ProductsView: React.FC = () => {
       p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.code && p.code.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (p.supplier && p.supplier.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.notes && p.notes.toLowerCase().includes(searchTerm.toLowerCase()));
 
     const matchesCategory = selectedCategory === 'all' || (p.category && normalizeArabicCategoryKey(p.category) === normalizeArabicCategoryKey(selectedCategory));
@@ -161,6 +171,7 @@ export const ProductsView: React.FC = () => {
     setQuantity('10');
     setMinQuantityAlert('0');
     setPaidBy('abc');
+    setSupplier('');
     setNotes('');
     setIsProductModalOpen(true);
   };
@@ -183,6 +194,7 @@ export const ProductsView: React.FC = () => {
     setQuantity(String(p.quantity || '0'));
     setMinQuantityAlert(String(p.minQuantityAlert !== undefined ? p.minQuantityAlert : 0));
     setPaidBy(p.paidBy || 'abc');
+    setSupplier(p.supplier || '');
     setNotes(p.notes || '');
     setIsProductModalOpen(true);
   };
@@ -206,6 +218,24 @@ export const ProductsView: React.FC = () => {
       ? allCategoryOptions.find(c => normalizeArabicCategoryKey(c) === normalizeArabicCategoryKey(rawCat))
       : undefined;
     const finalCategory = matchedCat || rawCat || 'عام';
+    const supplierTrimmed = supplier.trim();
+
+    // Auto-save new supplier in contacts (vendors) if not already registered
+    if (supplierTrimmed) {
+      const existingVendor = contacts.find(
+        c => c.name.trim().toLowerCase() === supplierTrimmed.toLowerCase()
+      );
+      if (!existingVendor) {
+        addContact({
+          name: supplierTrimmed,
+          type: 'vendor',
+          phone: 'غير مسجل',
+          balance: 0,
+          currency,
+          currencySymbol: sym,
+        });
+      }
+    }
 
     if (editingProduct) {
       updateProduct({
@@ -221,6 +251,7 @@ export const ProductsView: React.FC = () => {
         quantity: qtyNum,
         minQuantityAlert: minAlertNum,
         paidBy,
+        supplier: supplierTrimmed || undefined,
         notes: notes.trim() || undefined,
       });
     } else {
@@ -236,6 +267,7 @@ export const ProductsView: React.FC = () => {
         quantity: qtyNum,
         minQuantityAlert: minAlertNum,
         paidBy,
+        supplier: supplierTrimmed || undefined,
         notes: notes.trim() || undefined,
       });
     }
@@ -1277,6 +1309,23 @@ export const ProductsView: React.FC = () => {
                       <div style={{ fontSize: '0.7rem', color: '#16a34a' }}>دفعه من حسابه الخاص</div>
                     </div>
                   </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">🏢 اسم المورد / التاجر (اختياري)</label>
+                  <input
+                    type="text"
+                    list="product-suppliers-datalist"
+                    className="form-input"
+                    placeholder="اكتب اسم المورد أو اختره (يُحفظ تلقائياً في دليل الموردين)..."
+                    value={supplier}
+                    onChange={(e) => setSupplier(e.target.value)}
+                  />
+                  <datalist id="product-suppliers-datalist">
+                    {allSupplierOptions.map(sup => (
+                      <option key={sup} value={sup} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="form-group">
