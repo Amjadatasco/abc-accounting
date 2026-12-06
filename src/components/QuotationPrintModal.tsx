@@ -35,7 +35,6 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
 
   const q = currQuote;
   const curr = q.currencySymbol || (q.currency === 'SYP' ? 'ل.س' : '$');
-  const isSyp = q.currency === 'SYP';
 
   const handleSaveTermsInModal = () => {
     const updated: Quotation = {
@@ -163,7 +162,6 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
       `مقدم للسادة: *${q.customerName}*${q.customerCompany ? ` (${q.customerCompany})` : ''}\n\n` +
       `*تفاصيل البنود والأسعار:*\n${itemsText}\n\n` +
       `*الإجمالي النهائي:* *${curr} ${q.totalAmount.toLocaleString()}*` +
-      (q.exchangeRate ? `\n(يعادل: ${isSyp ? `$ ${(q.totalAmount / q.exchangeRate).toFixed(2)}` : `${Math.round(q.totalAmount * q.exchangeRate).toLocaleString()} ل.س`} بسعر صرف 1$ = ${q.exchangeRate.toLocaleString()} ل.س)` : '') +
       (q.deliveryTime ? `\n\n⏱️ *مدة التسليم:* ${q.deliveryTime}` : '') +
       (q.paymentTerms ? `\n💳 *شروط الدفع:* ${q.paymentTerms}` : '') +
       (q.notes ? `\n📌 *ملاحظات:* ${q.notes}` : '') +
@@ -723,24 +721,6 @@ export const QuotationPrintModal: React.FC<QuotationPrintModalProps> = ({ quotat
                   <span style={{ color: '#0f172a' }}>الإجمالي الكلي:</span>
                   <span style={{ color: '#0284c7' }}>{curr} {q.totalAmount.toLocaleString()}</span>
                 </div>
-
-                {q.exchangeRate ? (
-                  <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.25rem 0', fontSize: '0.78rem', color: '#64748b' }}>
-                      <span>سعر الصرف المعتمد:</span>
-                      <span>1$ = {q.exchangeRate.toLocaleString()} ل.س</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.25rem 0', fontSize: '0.85rem', color: '#0369a1', fontWeight: 800 }}>
-                      <span>{isSyp ? 'المعادل بالدولار:' : 'المعادل بالليرة السورية:'}</span>
-                      <span>
-                        {isSyp 
-                          ? `$ ${(q.totalAmount / q.exchangeRate).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                          : `${Math.round(q.totalAmount * q.exchangeRate).toLocaleString()} ل.س`
-                        }
-                      </span>
-                    </div>
-                  </>
-                ) : null}
               </div>
             </div>
 
