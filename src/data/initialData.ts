@@ -39,8 +39,11 @@ export const initialAccounts: Account[] = [
 
   // 3000 - حقوق الملكية (Equity)
   { id: 'acc_3000', code: '3000', name: 'حقوق الملكية', category: 'equity', type: 'credit', balance: 0, isSystem: true },
-  { id: 'acc_3100', code: '3100', name: 'رأس المال المدفوع', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000' },
+  { id: 'acc_3100', code: '3100', name: 'رأس المال المدفوع', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000', isSystem: true },
+  { id: 'acc_3110', code: '3110', name: 'رأس مال الشريك أمجد', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100' },
+  { id: 'acc_3120', code: '3120', name: 'رأس مال الشريك نور', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100' },
   { id: 'acc_3200', code: '3200', name: 'الأرباح المبقاة (المرحلة)', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000' },
+  { id: 'acc_3300', code: '3300', name: 'مسحوبات الشركاء الشخصية', category: 'equity', type: 'debit', balance: 0, parentId: 'acc_3000' },
 
   // 4000 - الإيرادات (Revenues)
   { id: 'acc_4000', code: '4000', name: 'الإيرادات', category: 'revenue', type: 'credit', balance: 0, isSystem: true },

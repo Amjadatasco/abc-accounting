@@ -134,7 +134,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const existingCodes = new Set(parsed.map(a => a.code));
       const missing = initialAccounts.filter(a => !existingCodes.has(a.code));
       if (missing.length > 0) {
-        const merged = [...parsed, ...missing];
+        const merged = [...parsed, ...missing].sort((a, b) => a.code.localeCompare(b.code));
         localStorage.setItem(`${STORAGE_KEY}_accounts`, JSON.stringify(merged));
         return merged;
       }
@@ -825,10 +825,27 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setJournalEntries(finalJournal);
       }
 
-      // 6. Accounts sync
+      // 6. Accounts sync (non-destructive: preserve all cloud accounts & append any missing system sub-accounts)
       const cloudAccounts = (accRes.data || []).map(r => r.data as Account);
       if (cloudAccounts.length > 0) {
-        setAccounts(cloudAccounts);
+        const cloudCodes = new Set(cloudAccounts.map(a => a.code));
+        const missingFromCloud = initialAccounts.filter(a => !cloudCodes.has(a.code));
+        if (missingFromCloud.length > 0) {
+          const mergedCloud = [...cloudAccounts, ...missingFromCloud].sort((a, b) => a.code.localeCompare(b.code));
+          setAccounts(mergedCloud);
+          await client.from('accounting_accounts').upsert(
+            missingFromCloud.map(a => ({
+              id: a.id,
+              code: a.code,
+              name: a.name,
+              category: a.category,
+              data: a,
+              updated_at: new Date().toISOString(),
+            }))
+          );
+        } else {
+          setAccounts(cloudAccounts.sort((a, b) => a.code.localeCompare(b.code)));
+        }
       } else if (localAccounts.length > 0) {
         await client.from('accounting_accounts').upsert(
           localAccounts.map(a => ({

@@ -83,10 +83,19 @@ export const ReportsView: React.FC = () => {
   const totalPeriodExpense = expenseAccounts.reduce((s, a) => s + a.periodBalance, 0);
   const periodNetProfit = totalPeriodRevenue - totalPeriodExpense;
 
-  // Balance Sheet Accounts
+  // Balance Sheet Accounts (grouped clearly while preserving 100% of accounts)
   const assetAccounts = accounts.filter(a => a.category === 'asset').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
+  const currentAssetAccounts = assetAccounts.filter(a => a.code.startsWith('11'));
+  const fixedAssetAccounts = assetAccounts.filter(a => a.code.startsWith('12'));
+  const otherAssetAccounts = assetAccounts.filter(a => !a.code.startsWith('11') && !a.code.startsWith('12'));
+  const totalCurrentAssets = currentAssetAccounts.reduce((s, a) => s + a.periodBalance, 0);
+  const totalFixedAssets = fixedAssetAccounts.reduce((s, a) => s + a.periodBalance, 0);
+
   const liabilityAccounts = accounts.filter(a => a.category === 'liability').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
   const equityAccounts = accounts.filter(a => a.category === 'equity').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
+  const capitalAccounts = equityAccounts.filter(a => a.code.startsWith('31'));
+  const otherEquityAccounts = equityAccounts.filter(a => !a.code.startsWith('31'));
+  const totalCapitalOnly = capitalAccounts.reduce((s, a) => s + a.periodBalance, 0);
 
   // Trial Balance calculation
   const trialBalanceRows = accounts.map(a => {
@@ -308,20 +317,67 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-            {/* Right Column: Assets */}
+            {/* Right Column: Assets (Divided into Current & Fixed Assets) */}
             <div>
               <h4 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary-color)', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.4rem', marginBottom: '0.75rem' }}>
-                الأصول (Assets)
+                الأصول (Assets) — ما تمتلكه المطبعة
               </h4>
               <table>
                 <tbody>
-                  {assetAccounts.map(a => (
+                  {/* Current Assets */}
+                  <tr style={{ backgroundColor: '#f8fafc' }}>
+                    <td colSpan={3} style={{ fontWeight: 800, color: '#1e40af', fontSize: '0.88rem' }}>
+                      💵 الأصول المتداولة (السيولة والمخزون والعملاء)
+                    </td>
+                  </tr>
+                  {currentAssetAccounts.map(a => (
                     <tr key={a.id}>
                       <td style={{ color: 'var(--text-muted)', width: '60px' }}>{a.code}</td>
                       <td style={{ fontWeight: 600 }}>{a.name}</td>
                       <td style={{ textAlign: 'left', fontWeight: 700 }}>{curr} {a.periodBalance.toLocaleString()}</td>
                     </tr>
                   ))}
+                  <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 700, fontSize: '0.88rem' }}>
+                    <td colSpan={2}>مجموع الأصول المتداولة:</td>
+                    <td style={{ textAlign: 'left', color: '#1e40af' }}>{curr} {totalCurrentAssets.toLocaleString()}</td>
+                  </tr>
+
+                  {/* Fixed Assets */}
+                  <tr style={{ backgroundColor: '#f8fafc' }}>
+                    <td colSpan={3} style={{ fontWeight: 800, color: '#0369a1', fontSize: '0.88rem', paddingTop: '0.85rem' }}>
+                      🖨️ الأصول الثابتة (الماكينات والمعدات والتجهيزات)
+                    </td>
+                  </tr>
+                  {fixedAssetAccounts.map(a => (
+                    <tr key={a.id}>
+                      <td style={{ color: 'var(--text-muted)', width: '60px' }}>{a.code}</td>
+                      <td style={{ fontWeight: 600 }}>{a.name}</td>
+                      <td style={{ textAlign: 'left', fontWeight: 700 }}>{curr} {a.periodBalance.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 700, fontSize: '0.88rem' }}>
+                    <td colSpan={2}>مجموع الأصول الثابتة:</td>
+                    <td style={{ textAlign: 'left', color: '#0369a1' }}>{curr} {totalFixedAssets.toLocaleString()}</td>
+                  </tr>
+
+                  {/* Any Other / Custom Assets */}
+                  {otherAssetAccounts.length > 0 && (
+                    <>
+                      <tr style={{ backgroundColor: '#f8fafc' }}>
+                        <td colSpan={3} style={{ fontWeight: 800, color: '#475569', fontSize: '0.88rem', paddingTop: '0.85rem' }}>
+                          📦 أصول أخرى
+                        </td>
+                      </tr>
+                      {otherAssetAccounts.map(a => (
+                        <tr key={a.id}>
+                          <td style={{ color: 'var(--text-muted)', width: '60px' }}>{a.code}</td>
+                          <td style={{ fontWeight: 600 }}>{a.name}</td>
+                          <td style={{ textAlign: 'left', fontWeight: 700 }}>{curr} {a.periodBalance.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </>
+                  )}
+
                   <tr style={{ backgroundColor: '#eff6ff', fontWeight: 800 }}>
                     <td colSpan={2}>إجمالي الأصول:</td>
                     <td style={{ textAlign: 'left', color: 'var(--primary-color)', fontSize: '1.15rem' }}>
@@ -332,10 +388,10 @@ export const ReportsView: React.FC = () => {
               </table>
             </div>
 
-            {/* Left Column: Liabilities & Equity */}
+            {/* Left Column: Liabilities & Equity (Capital separated clearly) */}
             <div>
               <h4 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0f766e', borderBottom: '2px solid #0f766e', paddingBottom: '0.4rem', marginBottom: '0.75rem' }}>
-                الخصوم (Liabilities)
+                الخصوم (Liabilities) — الالتزامات والديون
               </h4>
               <table style={{ marginBottom: '1.5rem' }}>
                 <tbody>
@@ -356,11 +412,35 @@ export const ReportsView: React.FC = () => {
               </table>
 
               <h4 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--success-color)', borderBottom: '2px solid var(--success-color)', paddingBottom: '0.4rem', marginBottom: '0.75rem' }}>
-                حقوق الملكية (Equity)
+                رأس المال وحقوق الملكية (Capital & Equity)
               </h4>
               <table>
                 <tbody>
-                  {equityAccounts.map(a => (
+                  {/* Partner & Paid-in Capital */}
+                  <tr style={{ backgroundColor: '#f0fdf4' }}>
+                    <td colSpan={3} style={{ fontWeight: 800, color: '#166534', fontSize: '0.88rem' }}>
+                      💼 رأس المال (حصص الشركاء)
+                    </td>
+                  </tr>
+                  {capitalAccounts.map(a => (
+                    <tr key={a.id}>
+                      <td style={{ color: 'var(--text-muted)', width: '60px' }}>{a.code}</td>
+                      <td style={{ fontWeight: 600 }}>{a.name}</td>
+                      <td style={{ textAlign: 'left', fontWeight: 700 }}>{curr} {a.periodBalance.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700, fontSize: '0.88rem' }}>
+                    <td colSpan={2}>إجمالي رأس المال:</td>
+                    <td style={{ textAlign: 'left', color: '#166534' }}>{curr} {totalCapitalOnly.toLocaleString()}</td>
+                  </tr>
+
+                  {/* Retained Earnings, Drawings & Current Profit */}
+                  <tr style={{ backgroundColor: '#f0fdf4' }}>
+                    <td colSpan={3} style={{ fontWeight: 800, color: '#15803d', fontSize: '0.88rem', paddingTop: '0.85rem' }}>
+                      📈 الأرباح والمسحوبات
+                    </td>
+                  </tr>
+                  {otherEquityAccounts.map(a => (
                     <tr key={a.id}>
                       <td style={{ color: 'var(--text-muted)', width: '60px' }}>{a.code}</td>
                       <td style={{ fontWeight: 600 }}>{a.name}</td>
@@ -375,7 +455,7 @@ export const ReportsView: React.FC = () => {
                     </td>
                   </tr>
                   <tr style={{ backgroundColor: '#ecfdf5', fontWeight: 800 }}>
-                    <td colSpan={2}>إجمالي حقوق الملكية:</td>
+                    <td colSpan={2}>إجمالي حقوق الملكية ورأس المال:</td>
                     <td style={{ textAlign: 'left', color: 'var(--success-color)' }}>
                       {curr} {metrics.totalEquity.toLocaleString()}
                     </td>
