@@ -1254,7 +1254,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       paymentMethod: 'credit',
       status: 'unpaid',
       paidAmount: 0,
-      notes: `تحويل من عرض السعر رقم: ${quote.quotationNumber}${quote.notes ? `\n${quote.notes}` : ''}`,
+      notes: '',
       internalNotes: quote.internalNotes
     };
 

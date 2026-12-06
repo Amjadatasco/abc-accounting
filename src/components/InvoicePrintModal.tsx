@@ -355,18 +355,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ invoice, o
 
           {/* Totals Section */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: '1.5rem', gap: '1.5rem' }}>
-            <div style={{ flex: 1, maxWidth: '55%' }}>
-              {invoice.notes && invoice.notes.trim() ? (
-                <div style={{ padding: '0.85rem 1rem', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
-                  <strong style={{ color: 'var(--text-dark)', display: 'block', marginBottom: '0.25rem' }}>
-                    شروط وملاحظات:
-                  </strong>
-                  <p style={{ margin: 0, color: '#475569', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-                    {invoice.notes}
-                  </p>
-                </div>
-              ) : null}
-            </div>
+            <div style={{ flex: 1, maxWidth: '55%' }} />
 
             <div style={{ width: '280px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.4rem 0', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
