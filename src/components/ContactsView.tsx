@@ -3,7 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Contact, Currency } from '../types/accounting';
 
 export const ContactsView: React.FC = () => {
-  const { contacts, invoices, addContact, companySettings } = useAccounting();
+  const { contacts, invoices, addContact, companySettings, getContactBalance } = useAccounting();
   const curr = companySettings.currencySymbol || '$';
 
   const [filterType, setFilterType] = useState<string>('all');
@@ -123,7 +123,9 @@ export const ContactsView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredContacts.map(c => (
+              {filteredContacts.map(c => {
+                const bal = getContactBalance(c.id, c.currency || 'USD');
+                return (
                 <tr key={c.id}>
                   <td style={{ fontWeight: 700 }}>{c.name}</td>
                   <td>
@@ -134,8 +136,8 @@ export const ContactsView: React.FC = () => {
                   <td style={{ color: 'var(--text-muted)' }}>{c.company || '-'}</td>
                   <td style={{ direction: 'ltr', textAlign: 'right' }}>{c.phone}</td>
                   <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{c.taxNumber || '-'}</td>
-                  <td style={{ textAlign: 'left', fontWeight: 800, color: c.balance > 0 ? (c.type === 'customer' ? 'var(--danger-color)' : 'var(--text-dark)') : 'var(--success-color)' }}>
-                    {c.currencySymbol || (c.currency === 'SYP' ? 'ل.س' : '$')} {c.balance.toLocaleString()}
+                  <td style={{ textAlign: 'left', fontWeight: 800, color: bal > 0 ? (c.type === 'customer' ? 'var(--danger-color)' : 'var(--text-dark)') : 'var(--success-color)' }}>
+                    {c.currencySymbol || (c.currency === 'SYP' ? 'ل.س' : '$')} {bal.toLocaleString()}
                   </td>
                   <td style={{ textAlign: 'center' }}>
                     <button 
@@ -146,7 +148,8 @@ export const ContactsView: React.FC = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -176,7 +179,7 @@ export const ContactsView: React.FC = () => {
                 <div style={{ textAlign: 'left' }}>
                   <span className="text-muted" style={{ fontSize: '0.85rem' }}>الرصيد القائم:</span>
                   <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>
-                    {selectedStatementContact.currencySymbol || (selectedStatementContact.currency === 'SYP' ? 'ل.س' : '$')} {selectedStatementContact.balance.toLocaleString()}
+                    {selectedStatementContact.currencySymbol || (selectedStatementContact.currency === 'SYP' ? 'ل.س' : '$')} {getContactBalance(selectedStatementContact.id, selectedStatementContact.currency || 'USD').toLocaleString()}
                   </div>
                 </div>
               </div>

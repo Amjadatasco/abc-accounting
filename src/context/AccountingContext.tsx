@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { DEFAULT_LOGO } from '../assets/logo';
 import type { 
   Account, 
   JournalEntry, 
+  JournalLine,
   Invoice, 
   ExpenseBill, 
   Contact, 
@@ -104,6 +105,11 @@ interface AccountingContextType {
   resetToDefaultData: () => void;
   exportDataJSON: () => string;
   importDataJSON: (jsonStr: string) => boolean;
+  getAccountBalance: (
+    accountId: string,
+    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean }
+  ) => number;
+  getContactBalance: (contactId: string, currency?: Currency) => number;
 
   // Financial Computations
   metrics: {
@@ -991,6 +997,69 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return true;
   };
 
+  // Indexed journal lines for fast O(1) per-account, per-currency balance computation
+  const journalLineIndex = useMemo(() => {
+    const idx = new Map<string, Record<Currency, Array<{ entry: JournalEntry; line: JournalLine }>>>();
+    for (const entry of journalEntries) {
+      const curr: Currency = entry.currency || 'USD';
+      for (const line of entry.lines) {
+        let bucket = idx.get(line.accountId);
+        if (!bucket) {
+          bucket = { USD: [], SYP: [] };
+          idx.set(line.accountId, bucket);
+        }
+        bucket[curr].push({ entry, line });
+      }
+    }
+    return idx;
+  }, [journalEntries]);
+
+  const getAccountBalance = (
+    accountId: string,
+    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean }
+  ): number => {
+    const acc = accounts.find(a => a.id === accountId);
+    if (!acc) return 0;
+
+    let total = 0;
+    const bucket = journalLineIndex.get(accountId)?.[opts.currency];
+    if (bucket) {
+      for (const { entry, line } of bucket) {
+        if (opts.from && entry.date < opts.from) continue;
+        if (opts.to && entry.date > opts.to) continue;
+        const debit = Number(line.debit) || 0;
+        const credit = Number(line.credit) || 0;
+        total += acc.type === 'debit' ? (debit - credit) : (credit - debit);
+      }
+    }
+
+    if (opts.includeChildren) {
+      const children = accounts.filter(a => a.parentId === accountId);
+      for (const child of children) {
+        total += getAccountBalance(child.id, opts);
+      }
+    }
+
+    return Math.round(total * 10000) / 10000;
+  };
+
+  const getContactBalance = (contactId: string, currency: Currency = 'USD'): number => {
+    let bal = 0;
+    for (const entry of journalEntries) {
+      if ((entry.currency || 'USD') !== currency) continue;
+      for (const line of entry.lines) {
+        if (line.contactId === contactId) {
+          if (line.accountCode === '1130') {
+            bal += (Number(line.debit) || 0) - (Number(line.credit) || 0);
+          } else if (line.accountCode === '2110') {
+            bal += (Number(line.credit) || 0) - (Number(line.debit) || 0);
+          }
+        }
+      }
+    }
+    return Math.round(bal * 10000) / 10000;
+  };
+
   // Add Journal Entry (with Double-Entry Balance Check)
   const addJournalEntry = (entry: Omit<JournalEntry, 'id' | 'createdAt'>): { success: boolean; error?: string } => {
     const totalDebit = entry.lines.reduce((sum, l) => sum + (Number(l.debit) || 0), 0);
@@ -1009,12 +1078,18 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     const currency: Currency = entry.currency || 'USD';
     const currencySymbol = entry.currencySymbol || (currency === 'SYP' ? 'ل.س' : '$');
+    const uniqueId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `entry_${crypto.randomUUID()}`
+      : `entry_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     const newEntry: JournalEntry = {
       ...entry,
       currency,
       currencySymbol,
-      id: `entry_${Date.now()}`,
+      status: entry.status || 'posted',
+      sourceType: entry.sourceType || 'manual',
+      exchangeRate: entry.exchangeRate || globalExchangeRate,
+      id: uniqueId,
       createdAt: new Date().toISOString()
     };
 
@@ -1030,33 +1105,6 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       data: newEntry,
       updated_at: new Date().toISOString(),
     });
-
-    // Update account balances directly
-    setAccounts(prev => prev.map(acc => {
-      let change = 0;
-      entry.lines.forEach(l => {
-        if (l.accountId === acc.id) {
-          if (acc.type === 'debit') {
-            change += (Number(l.debit) || 0) - (Number(l.credit) || 0);
-          } else {
-            change += (Number(l.credit) || 0) - (Number(l.debit) || 0);
-          }
-        }
-      });
-      if (change !== 0) {
-        const updatedAcc = { ...acc, balance: acc.balance + change };
-        syncRowToCloud('accounting_accounts', {
-          id: updatedAcc.id,
-          code: updatedAcc.code,
-          name: updatedAcc.name,
-          category: updatedAcc.category,
-          data: updatedAcc,
-          updated_at: new Date().toISOString(),
-        });
-        return updatedAcc;
-      }
-      return acc;
-    }));
 
     return { success: true };
   };
@@ -2016,49 +2064,25 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
-  // Metrics computation
-  const totalRevenue = accounts
-    .filter(a => a.category === 'revenue')
-    .reduce((sum, a) => sum + a.balance, 0);
-
-  const totalExpenses = accounts
-    .filter(a => a.category === 'expense')
-    .reduce((sum, a) => sum + a.balance, 0);
-
-  const netProfit = totalRevenue - totalExpenses;
-
-  const cashAndBank = accounts
-    .filter(a => ['1110', '1120', '1125'].includes(a.code) || a.name.includes('شام كاش'))
-    .reduce((sum, a) => sum + a.balance, 0);
-
-  const accountsReceivable = invoices
-    .reduce((sum, inv) => sum + (inv.totalAmount - inv.paidAmount), 0);
-
-  const accountsPayable = contacts
-    .filter(c => c.type === 'vendor' || c.type === 'both')
-    .reduce((sum, c) => sum + c.balance, 0);
-
-  const totalAssets = accounts
-    .filter(a => a.category === 'asset')
-    .reduce((sum, a) => sum + a.balance, 0);
-
-  const totalLiabilities = accounts
-    .filter(a => a.category === 'liability')
-    .reduce((sum, a) => sum + a.balance, 0);
-
-  const totalEquity = accounts
-    .filter(a => a.category === 'equity')
-    .reduce((sum, a) => sum + a.balance, 0) + netProfit;
-
+  // Metrics computation strictly from Journal Entries per currency
   const getMetricsForCurrency = (curr: Currency): CurrencyMetrics => {
-    const invList = invoices.filter(inv => (inv.currency || 'USD') === curr);
-    const expList = expenses.filter(exp => (exp.currency || 'USD') === curr);
+    const revenue = accounts
+      .filter(a => a.category === 'revenue')
+      .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: curr }), 0);
 
-    const revenue = invList.reduce((sum, inv) => sum + inv.totalAmount, 0);
-    const expenseTotal = expList.reduce((sum, exp) => sum + exp.amount, 0);
+    const expenseTotal = accounts
+      .filter(a => a.category === 'expense')
+      .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: curr }), 0);
+
     const profit = revenue - expenseTotal;
-    const receivables = invList.reduce((sum, inv) => sum + (inv.totalAmount - inv.paidAmount), 0);
-    const payables = expList.filter(exp => exp.status === 'unpaid').reduce((sum, exp) => sum + exp.amount, 0);
+
+    const arAcc = accounts.find(a => a.code === '1130');
+    const apAcc = accounts.find(a => a.code === '2110');
+    const receivables = arAcc ? getAccountBalance(arAcc.id, { currency: curr }) : 0;
+    const payables = apAcc ? getAccountBalance(apAcc.id, { currency: curr }) : 0;
+
+    const invList = invoices.filter(inv => (inv.currency || 'USD') === curr && inv.status !== 'cancelled');
+    const expList = expenses.filter(exp => (exp.currency || 'USD') === curr);
 
     return {
       revenue,
@@ -2075,6 +2099,29 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     USD: getMetricsForCurrency('USD'),
     SYP: getMetricsForCurrency('SYP')
   };
+
+  const totalRevenue = metricsByCurrency.USD.revenue;
+  const totalExpenses = metricsByCurrency.USD.expenses;
+  const netProfit = metricsByCurrency.USD.netProfit;
+
+  const cashAndBank = accounts
+    .filter(a => ['1110', '1120', '1125'].includes(a.code) || a.name.includes('شام كاش'))
+    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0);
+
+  const accountsReceivable = metricsByCurrency.USD.receivables;
+  const accountsPayable = metricsByCurrency.USD.payables;
+
+  const totalAssets = accounts
+    .filter(a => a.category === 'asset')
+    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0);
+
+  const totalLiabilities = accounts
+    .filter(a => a.category === 'liability')
+    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0);
+
+  const totalEquity = accounts
+    .filter(a => a.category === 'equity')
+    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0) + netProfit;
 
   return (
     <AccountingContext.Provider value={{
@@ -2133,6 +2180,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       resetToDefaultData,
       exportDataJSON,
       importDataJSON,
+      getAccountBalance,
+      getContactBalance,
       metrics: {
         totalRevenue,
         totalExpenses,

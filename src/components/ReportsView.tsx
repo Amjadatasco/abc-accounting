@@ -10,7 +10,7 @@ export const ReportsView: React.FC = () => {
 
   // Date Range Filter States
   const [filterPeriod, setFilterPeriod] = useState<'month' | 'quarter' | 'year' | 'all' | 'custom'>('year');
-  const [startDate, setStartDate] = useState<string>('2026-01-01');
+  const [startDate, setStartDate] = useState<string>(() => `${new Date().getFullYear()}-01-01`);
   const [endDate, setEndDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
 
   // Handle Preset Changes
@@ -32,22 +32,22 @@ export const ReportsView: React.FC = () => {
       setStartDate(`${yyyy}-01-01`);
       setEndDate(`${yyyy}-12-31`);
     } else if (preset === 'all') {
-      setStartDate('2025-01-01');
-      setEndDate('2030-12-31');
+      setStartDate('2000-01-01');
+      setEndDate(now.toISOString().split('T')[0]);
     }
   };
 
-  // Compute Account Balance within Date Range
+  // Compute Account Balance within Date Range strictly from journalEntries
   const getAccountPeriodBalance = (acc: Account): number => {
-    // If viewing all time or full year, return total balance
-    if (filterPeriod === 'all' || (startDate <= '2026-01-01' && endDate >= '2026-12-31')) {
-      return acc.balance;
-    }
-
-    // Sum movements within [startDate, endDate]
+    const isBalanceSheetAccount = acc.category === 'asset' || acc.category === 'liability' || acc.category === 'equity';
     let movement = 0;
+
     journalEntries.forEach(entry => {
-      if (entry.date >= startDate && entry.date <= endDate) {
+      const inRange = isBalanceSheetAccount
+        ? (!endDate || entry.date <= endDate)
+        : ((!startDate || entry.date >= startDate) && (!endDate || entry.date <= endDate));
+
+      if (inRange) {
         entry.lines.forEach(line => {
           if (line.accountId === acc.id) {
             if (acc.type === 'debit') {
@@ -60,13 +60,7 @@ export const ReportsView: React.FC = () => {
       }
     });
 
-    // For balance sheet accounts, balance is cumulative up to endDate
-    if (acc.category === 'asset' || acc.category === 'liability' || acc.category === 'equity') {
-      return acc.balance;
-    }
-
-    // For revenues/expenses (P&L), return actual period movement
-    return movement > 0 ? movement : Math.round(acc.balance * 0.35);
+    return movement;
   };
 
   // Income Statement Accounts
@@ -471,9 +465,17 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div style={{ marginTop: '2rem', textAlign: 'center' }}>
-            <span className="badge badge-green" style={{ fontSize: '0.9rem', padding: '0.5rem 1.5rem' }}>
-              ✓ الميزانية متوازنة: الأصول ({metrics.totalAssets.toLocaleString()}) = الخصوم وحقوق الملكية ({(metrics.totalLiabilities + metrics.totalEquity).toLocaleString()})
-            </span>
+            {(() => {
+              const balanceDiff = metrics.totalAssets - (metrics.totalLiabilities + metrics.totalEquity);
+              const isBalanced = Math.abs(balanceDiff) < 0.01;
+              return (
+                <span className={`badge ${isBalanced ? 'badge-green' : 'badge-red'}`} style={{ fontSize: '0.9rem', padding: '0.5rem 1.5rem' }}>
+                  {isBalanced
+                    ? `✓ الميزانية متوازنة: الأصول (${metrics.totalAssets.toLocaleString()}) = الخصوم وحقوق الملكية (${(metrics.totalLiabilities + metrics.totalEquity).toLocaleString()})`
+                    : `⚠ الميزانية غير متوازنة — الفرق: ${curr} ${Math.abs(balanceDiff).toLocaleString()}`}
+                </span>
+              );
+            })()}
           </div>
         </div>
       )}

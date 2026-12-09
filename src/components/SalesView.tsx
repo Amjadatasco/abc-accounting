@@ -84,7 +84,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setTotalCostInput(savedTotalCost !== undefined ? String(savedTotalCost) : '');
 
     setPaymentMethod(sale.paymentMethod || 'cash');
-    setPaymentStatus(sale.status || 'paid');
+    setPaymentStatus(sale.status === 'cancelled' ? 'unpaid' : (sale.status || 'paid'));
     setPartialAmount(sale.status === 'partial' ? String(sale.paidAmount) : '');
 
     setNotes(sale.notes || '');

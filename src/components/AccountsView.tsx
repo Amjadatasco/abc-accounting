@@ -3,7 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { AccountCategory } from '../types/accounting';
 
 export const AccountsView: React.FC = () => {
-  const { accounts, addAccount, deleteAccount, companySettings } = useAccounting();
+  const { accounts, addAccount, deleteAccount, companySettings, getAccountBalance } = useAccounting();
   const curr = companySettings.currencySymbol || '$';
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -124,6 +124,8 @@ export const AccountsView: React.FC = () => {
             <tbody>
               {filteredAccounts.map(acc => {
                 const isParent = !acc.parentId;
+                const hasChildren = accounts.some(c => c.parentId === acc.id);
+                const computedBal = getAccountBalance(acc.id, { currency: 'USD', includeChildren: hasChildren });
                 return (
                   <tr key={acc.id} style={{ backgroundColor: isParent ? '#f8fafc' : undefined }}>
                     <td style={{ fontWeight: 800, color: 'var(--primary-color)' }}>
@@ -139,8 +141,8 @@ export const AccountsView: React.FC = () => {
                         {acc.type === 'debit' ? 'مدين بطبيعته' : 'دائن بطبيعته'}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'left', fontWeight: 800, fontSize: '0.95rem', color: acc.balance < 0 ? 'var(--danger-color)' : 'var(--text-dark)' }}>
-                      {curr} {acc.balance.toLocaleString()}
+                    <td style={{ textAlign: 'left', fontWeight: 800, fontSize: '0.95rem', color: computedBal < 0 ? 'var(--danger-color)' : 'var(--text-dark)' }}>
+                      {curr} {computedBal.toLocaleString()}
                     </td>
                     <td>
                       {!acc.isSystem ? (

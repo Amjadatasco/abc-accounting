@@ -6,10 +6,12 @@ export interface Account {
   name: string;
   category: AccountCategory;
   type: 'debit' | 'credit';
-  balance: number;
+  balance: number; // Legacy field kept for backward compatibility only — balances are computed from journalEntries
   description?: string;
   parentId?: string | null;
   isSystem?: boolean;
+  partnerId?: 'amjad' | 'nour';
+  hiddenInUI?: boolean;
 }
 
 export interface JournalLine {
@@ -19,9 +21,26 @@ export interface JournalLine {
   description: string;
   debit: number;
   credit: number;
+  contactId?: string; // للعملاء والموردين
+  partnerId?: string; // 'amjad' | 'nour'
 }
 
 export type Currency = 'USD' | 'SYP';
+
+export type JournalSourceType =
+  | 'invoice'
+  | 'invoice_payment'
+  | 'expense'
+  | 'product_purchase'
+  | 'asset'
+  | 'depreciation'
+  | 'partner_capital'
+  | 'partner_repayment'
+  | 'partner_drawing'
+  | 'profit_distribution'
+  | 'manual'
+  | 'correction'
+  | 'reversal';
 
 export interface JournalEntry {
   id: string;
@@ -32,6 +51,12 @@ export interface JournalEntry {
   currency?: Currency;
   currencySymbol?: string;
   lines: JournalLine[];
+  sourceType?: JournalSourceType;
+  sourceId?: string;
+  status?: 'posted' | 'reversed';
+  reversalOf?: string;
+  exchangeRate?: number;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -135,6 +160,12 @@ export interface Asset {
   description?: string;
   serialNumber?: string;
   notes?: string;
+  accountCode?: string; // 1210/1220/1230/1240/1250
+  paidBy?: ExpensePayer;
+  paymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
+  usefulLifeMonths?: number; // افتراضي: ماكينات 60، كمبيوتر 36، ديكور 60، سيارات 96
+  salvageValue?: number; // القيمة المتبقية، افتراضي 0
+  depreciationStartDate?: string;
   createdAt: string;
 }
 
@@ -195,7 +226,7 @@ export interface Invoice {
   productionSource?: ProductionSource;
   assetId?: string;
   paymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
-  status: 'paid' | 'partial' | 'unpaid';
+  status: 'paid' | 'partial' | 'unpaid' | 'cancelled';
   paidAmount: number;
   notes?: string;
   internalNotes?: string;
@@ -245,6 +276,15 @@ export interface Contact {
   createdAt: string;
 }
 
+export interface PartnerConfig {
+  id: 'amjad' | 'nour';
+  name: string;
+  profitSharePercent: number;
+  capitalAccountCode: string;
+  payableAccountCode: string;
+  drawingsAccountCode: string;
+}
+
 export interface CompanySettings {
   companyName: string;
   tagline: string;
@@ -256,6 +296,7 @@ export interface CompanySettings {
   currency: string;
   currencySymbol: string;
   logoUrl?: string;
+  partners?: PartnerConfig[];
 }
 
 export type QuotationStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'converted';
