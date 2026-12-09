@@ -16,10 +16,7 @@ export const PartnersView: React.FC = () => {
     closeFiscalYear,
   } = useAccounting();
 
-  const partners = companySettings.partners || [
-    { id: 'amjad' as const, name: 'أمجد', profitSharePercent: 70, capitalAccountCode: '3110', payableAccountCode: '2141', drawingsAccountCode: '3310' },
-    { id: 'nour' as const, name: 'نور', profitSharePercent: 30, capitalAccountCode: '3120', payableAccountCode: '2142', drawingsAccountCode: '3320' },
-  ];
+  const partners = companySettings.partners || [];
 
   const [selectedCurrency, setSelectedCurrency] = useState<Currency>('USD');
   const [fromDate, setFromDate] = useState<string>(() => `${new Date().getFullYear()}-01-01`);
@@ -41,19 +38,31 @@ export const PartnersView: React.FC = () => {
   const cashAccounts = accounts.filter(a => ['1110', '1120', '1125'].includes(a.code));
   const drawingFundingAccounts = accounts.filter(a => ['1110', '1120', '1125', '1140'].includes(a.code));
 
-  // Period Net Profit (for selected currency & date range)
+  // Period Net Profit (for selected currency & date range, excluding closing entries)
   const periodNetProfit = useMemo(() => {
     const rev = accounts
       .filter(a => a.category === 'revenue')
-      .reduce((s, a) => s + getAccountBalance(a.id, { currency: selectedCurrency, from: fromDate, to: toDate }), 0);
+      .reduce((s, a) => s + getAccountBalance(a.id, { currency: selectedCurrency, from: fromDate, to: toDate, excludeClosing: true }), 0);
     const exp = accounts
       .filter(a => a.category === 'expense')
-      .reduce((s, a) => s + getAccountBalance(a.id, { currency: selectedCurrency, from: fromDate, to: toDate }), 0);
+      .reduce((s, a) => s + getAccountBalance(a.id, { currency: selectedCurrency, from: fromDate, to: toDate, excludeClosing: true }), 0);
     return Math.round((rev - exp) * 100) / 100;
   }, [accounts, getAccountBalance, selectedCurrency, fromDate, toDate]);
 
   // Compute partner summary stats
   const partnerStats = useMemo(() => {
+    const retainedAcc = accounts.find(a => a.code === '3200');
+    const totalDistributedInPeriod = journalEntries
+      .filter(e =>
+        e.status !== 'reversed' &&
+        e.sourceType === 'profit_distribution' &&
+        (e.currency || 'USD') === selectedCurrency &&
+        (!fromDate || e.date >= fromDate) &&
+        (!toDate || e.date <= toDate)
+      )
+      .reduce((s, e) => s + e.lines.filter(l => l.accountId === retainedAcc?.id || l.accountCode === '3200').reduce((ls, l) => ls + (Number(l.debit) || 0), 0), 0);
+    const undistributedPeriodProfit = Math.round((periodNetProfit - totalDistributedInPeriod) * 100) / 100;
+
     return partners.map(p => {
       const capAcc = accounts.find(a => a.code === p.capitalAccountCode);
       const payAcc = accounts.find(a => a.code === p.payableAccountCode);
@@ -64,31 +73,45 @@ export const PartnersView: React.FC = () => {
       const drawings = drawAcc ? getAccountBalance(drawAcc.id, { currency: selectedCurrency, to: toDate }) : 0;
 
       let totalPaidForShop = 0; // Credit movements on 214x (excluding profit distribution)
-      let totalRepaidToPartner = 0; // Debit movements on 214x
+      let totalRepaidToPartner = 0; // Cash/actual Debit movements on 214x (excluding debt-to-capital conversions)
+      let distributedProfit = 0; // Profit already distributed to this partner (in 214x)
+      let debtConvertedToCapital = 0; // Avoid double-counting in totalOutOfPocket
 
       if (payAcc) {
         journalEntries.forEach(entry => {
+          if (entry.status === 'reversed' || entry.sourceType === 'reversal') return;
           if ((entry.currency || 'USD') !== selectedCurrency) return;
           if (toDate && entry.date > toDate) return;
           entry.lines.forEach(line => {
             if (line.accountId === payAcc.id) {
-              totalRepaidToPartner += Number(line.debit) || 0;
-              if (entry.sourceType !== 'profit_distribution') {
-                totalPaidForShop += Number(line.credit) || 0;
+              const deb = Number(line.debit) || 0;
+              const cred = Number(line.credit) || 0;
+              if (entry.sourceType === 'partner_capital') {
+                debtConvertedToCapital += deb;
+              } else {
+                totalRepaidToPartner += deb;
+              }
+              if (entry.sourceType === 'profit_distribution') {
+                if (!fromDate || entry.date >= fromDate) {
+                  distributedProfit += cred;
+                }
+              } else {
+                totalPaidForShop += cred;
               }
             }
           });
         });
       }
 
-      const profitShare = Math.round(periodNetProfit * (p.profitSharePercent / 100) * 100) / 100;
+      const profitShare = Math.round(undistributedPeriodProfit * (p.profitSharePercent / 100) * 100) / 100;
       const netEntitlement = Math.round((capital + debtBalance + profitShare - drawings) * 100) / 100;
-      const totalOutOfPocket = Math.round((capital + totalPaidForShop) * 100) / 100;
+      const totalOutOfPocket = Math.round((capital + totalPaidForShop - debtConvertedToCapital) * 100) / 100;
 
       return {
         ...p,
         capital,
         debtBalance,
+        distributedProfit: Math.round(distributedProfit * 100) / 100,
         totalPaidForShop: Math.round(totalPaidForShop * 100) / 100,
         totalRepaidToPartner: Math.round(totalRepaidToPartner * 100) / 100,
         drawings,
@@ -97,7 +120,7 @@ export const PartnersView: React.FC = () => {
         totalOutOfPocket,
       };
     });
-  }, [partners, accounts, journalEntries, getAccountBalance, selectedCurrency, toDate, periodNetProfit]);
+  }, [partners, accounts, journalEntries, getAccountBalance, selectedCurrency, fromDate, toDate, periodNetProfit]);
 
   // Ledger statement for selected partner
   const ledgerRows = useMemo(() => {
@@ -340,8 +363,13 @@ export const PartnersView: React.FC = () => {
                 {partnerStats.map(p => <td key={p.id} style={{ textAlign: 'left', fontWeight: 700, color: '#b45309' }}>{currSym} {p.drawings.toLocaleString()}</td>)}
                 <td style={{ textAlign: 'left', fontWeight: 800, color: '#b45309', backgroundColor: '#f8fafc' }}>{currSym} {sumField('drawings').toLocaleString()}</td>
               </tr>
+              <tr style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                <td style={{ paddingRight: '2rem' }}>↳ منها: أرباح موزّعة له (ضمن 214x)</td>
+                {partnerStats.map(p => <td key={p.id} style={{ textAlign: 'left' }}>{currSym} {p.distributedProfit.toLocaleString()}</td>)}
+                <td style={{ textAlign: 'left', backgroundColor: '#f8fafc' }}>{currSym} {sumField('distributedProfit').toLocaleString()}</td>
+              </tr>
               <tr>
-                <td style={{ fontWeight: 700, color: '#15803d' }}>📈 حصته من صافي الربح للفترة</td>
+                <td style={{ fontWeight: 700, color: '#15803d' }}>📈 حصته من ربح لم يوزّع بعد</td>
                 {partnerStats.map(p => <td key={p.id} style={{ textAlign: 'left', fontWeight: 700, color: '#15803d' }}>{currSym} {p.profitShare.toLocaleString()}</td>)}
                 <td style={{ textAlign: 'left', fontWeight: 800, color: '#15803d', backgroundColor: '#f8fafc' }}>{currSym} {sumField('profitShare').toLocaleString()}</td>
               </tr>

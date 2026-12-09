@@ -36,7 +36,7 @@ export const ExpensesView: React.FC = () => {
   const [status, setStatus] = useState<'paid' | 'unpaid'>('paid');
   const [notes, setNotes] = useState('');
 
-  const assetAccounts = accounts.filter(a => a.category === 'asset' && (a.code.startsWith('12') || a.parentId === 'acc_1200' || a.id === 'acc_1200'));
+  const assetAccounts = accounts.filter(a => a.category === 'asset' && (a.code.startsWith('12') || a.parentId === 'acc_1200') && a.code !== '1200' && a.code !== '1290');
   const expenseAccounts = accounts.filter(a => a.category === 'expense');
   const vendors = contacts.filter(c => c.type === 'vendor' || c.type === 'both');
 

@@ -64,6 +64,9 @@ interface AccountingContextType {
   cloudSyncStatus: 'disconnected' | 'connecting' | 'connected' | 'syncing' | 'error';
   cloudSyncMessage: string;
   isCloudEnabled: boolean;
+  cloudUserEmail: string | null;
+  signInWithCloudEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  signOutCloud: () => Promise<void>;
   refreshFromCloud: () => Promise<void>;
   pushAllToCloud: () => Promise<boolean>;
 
@@ -122,7 +125,7 @@ interface AccountingContextType {
   importDataJSON: (jsonStr: string) => boolean;
   getAccountBalance: (
     accountId: string,
-    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean }
+    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean; excludeClosing?: boolean }
   ) => number;
   getContactBalance: (contactId: string, currency?: Currency) => number;
 
@@ -472,6 +475,31 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
   const [isCloudEnabled, setIsCloudEnabled] = useState<boolean>(() => getSupabaseConfig().isConfigured);
+  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
+
+  const signInWithCloudEmail = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    const client = getSupabaseClient();
+    if (!client) return { success: false, error: 'السحابة غير مفعّلة في الإعدادات' };
+    try {
+      const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      setCloudUserEmail(data.user?.email || email.trim());
+      await refreshFromCloud();
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'فشل تسجيل الدخول' };
+    }
+  };
+
+  const signOutCloud = async () => {
+    const client = getSupabaseClient();
+    if (client) {
+      await client.auth.signOut().catch(() => {});
+    }
+    setCloudUserEmail(null);
+  };
 
   // Background Cloud Sync Helpers (Non-blocking optimistic updates)
   const syncProductsToCloud = async (productsList: Product[]) => {
@@ -639,6 +667,11 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             currency: j.currency || 'USD',
             currency_symbol: j.currencySymbol || '$',
             total_amount: j.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0),
+            source_type: j.sourceType || null,
+            source_id: j.sourceId || null,
+            status: j.status || 'posted',
+            exchange_rate: j.exchangeRate || null,
+            reversal_of: j.reversalOf || null,
             data: j,
             updated_at: new Date().toISOString(),
           }))
@@ -704,6 +737,11 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setCloudSyncStatus('syncing');
       setCloudSyncMessage('جاري الاتصال واستيراد البيانات من السحابة...');
 
+      const { data: sessionData } = await client.auth.getSession();
+      if (sessionData?.session?.user?.email) {
+        setCloudUserEmail(sessionData.session.user.email);
+      }
+
       const [invRes, expRes, conRes, jrnRes, accRes, setRes] = await Promise.all([
         client.from('accounting_invoices').select('*').order('date', { ascending: false }),
         client.from('accounting_expenses').select('*').order('date', { ascending: false }),
@@ -712,6 +750,13 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         client.from('accounting_accounts').select('*').order('code', { ascending: true }),
         client.from('accounting_settings').select('*'),
       ]);
+
+      const authErr = [invRes, expRes, conRes, jrnRes, accRes, setRes].find(r => r.error)?.error;
+      if (authErr && /401|403|JWT|row-level security|permission denied/i.test(authErr.message || String((authErr as any).code || ''))) {
+        setCloudSyncStatus('error');
+        setCloudSyncMessage('يرجى تسجيل الدخول في الإعدادات للمزامنة السحابية');
+        return;
+      }
 
       const getLocal = <T,>(key: string, fallback: T): T => {
         try {
@@ -1051,7 +1096,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const getAccountBalance = (
     accountId: string,
-    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean }
+    opts: { currency: Currency; from?: string; to?: string; includeChildren?: boolean; excludeClosing?: boolean }
   ): number => {
     const acc = accounts.find(a => a.id === accountId);
     if (!acc) return 0;
@@ -1060,6 +1105,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const bucket = journalLineIndex.get(accountId)?.[opts.currency];
     if (bucket) {
       for (const { entry, line } of bucket) {
+        if (opts.excludeClosing && entry.sourceType === 'closing') continue;
         if (opts.from && entry.date < opts.from) continue;
         if (opts.to && entry.date > opts.to) continue;
         const debit = Number(line.debit) || 0;
@@ -1137,6 +1183,11 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       currency: newEntry.currency,
       currency_symbol: newEntry.currencySymbol,
       total_amount: totalDebit,
+      source_type: newEntry.sourceType || null,
+      source_id: newEntry.sourceId || null,
+      status: newEntry.status || 'posted',
+      exchange_rate: newEntry.exchangeRate || null,
+      reversal_of: newEntry.reversalOf || null,
       data: newEntry,
       updated_at: new Date().toISOString(),
     });
@@ -1153,6 +1204,12 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }): { account: Account; partnerId?: 'amjad' | 'nour' } => {
     const partnersList: PartnerConfig[] = companySettings.partners || initialCompanySettings.partners || [];
     const { payer, debitAccount, paymentMethod = 'cash', isPaid = true } = params;
+    const requireAcc = (found: Account | undefined, label: string): Account => {
+      if (!found) {
+        throw new Error(`الحساب المحاسبي المطلوب غير موجود في شجرة الحسابات: ${label}`);
+      }
+      return found;
+    };
 
     if (payer === 'amjad' || payer === 'nour') {
       const partner = partnersList.find(p => p.id === payer);
@@ -1160,24 +1217,30 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const targetCode = isFixedAsset
         ? (partner?.capitalAccountCode || (payer === 'amjad' ? '3110' : '3120'))
         : (partner?.payableAccountCode || (payer === 'amjad' ? '2141' : '2142'));
-      const partnerAcc = accounts.find(a => a.code === targetCode) || accounts.find(a => a.code === '2110') || accounts[0];
+      const partnerAcc = requireAcc(
+        accounts.find(a => a.code === targetCode) || accounts.find(a => a.code === '2110'),
+        `حساب الشريك (${targetCode})`
+      );
       return { account: partnerAcc, partnerId: payer };
     }
 
     // Company funds ('abc')
     if (!isPaid || paymentMethod === 'credit') {
-      const apAcc = accounts.find(a => a.code === '2110') || accounts[0];
+      const apAcc = requireAcc(accounts.find(a => a.code === '2110'), 'حسابات دائنة - الموردون (2110)');
       return { account: apAcc };
     }
     if (paymentMethod === 'sham_cash') {
-      const scAcc = accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110') || accounts[0];
+      const scAcc = requireAcc(
+        accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'),
+        'شام كاش (1125)'
+      );
       return { account: scAcc };
     }
     if (paymentMethod === 'bank') {
-      const bankAcc = accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110') || accounts[0];
+      const bankAcc = requireAcc(accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'), 'البنك (1120)');
       return { account: bankAcc };
     }
-    const cashAcc = accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120') || accounts[0];
+    const cashAcc = requireAcc(accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'), 'الصندوق (1110)');
     return { account: cashAcc };
   };
 
@@ -1222,6 +1285,11 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       currency: updatedOrig.currency || 'USD',
       currency_symbol: updatedOrig.currencySymbol || '$',
       total_amount: updatedOrig.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0),
+      source_type: updatedOrig.sourceType || null,
+      source_id: updatedOrig.sourceId || null,
+      status: updatedOrig.status || 'reversed',
+      exchange_rate: updatedOrig.exchangeRate || null,
+      reversal_of: updatedOrig.reversalOf || null,
       data: updatedOrig,
       updated_at: new Date().toISOString(),
     });
@@ -1677,7 +1745,13 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const life = Number(ast.usefulLifeMonths) || 60;
       const salvage = Number(ast.salvageValue) || 0;
       const depreciable = Math.max(0, (Number(ast.purchasePrice) || 0) - salvage);
-      const monthly = Math.round((depreciable / life) * 100) / 100;
+      const priorDep = journalEntries
+        .filter(j => j.status !== 'reversed' && j.sourceType === 'depreciation' && j.sourceId?.startsWith(`${ast.id}_`))
+        .reduce((s, j) => s + j.lines.reduce((ls, l) => ls + (Number(l.debit) || 0), 0), 0);
+      const remainingDepreciable = Math.round((depreciable - priorDep) * 100) / 100;
+      if (remainingDepreciable <= 0.005) return;
+      const rawMonthly = Math.round((depreciable / life) * 100) / 100;
+      const monthly = Math.min(rawMonthly, remainingDepreciable);
       if (monthly <= 0) return;
 
       const curr: Currency = ast.currency || 'USD';
@@ -1805,8 +1879,16 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   const distributeProfits: AccountingContextType['distributeProfits'] = ({ currency, from, to, date, notes }) => {
-    const rev = accounts.filter(a => a.category === 'revenue').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to }), 0);
-    const exp = accounts.filter(a => a.category === 'expense').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to }), 0);
+    const existingDistForCurrency = journalEntries.filter(
+      j => j.status !== 'reversed' && j.sourceType === 'profit_distribution' && (j.currency || 'USD') === currency
+    );
+    const distSourceId = `dist_${currency}_${from || 'start'}_${to || date}`;
+    if (existingDistForCurrency.some(j => j.sourceId === distSourceId)) {
+      return { success: false, error: 'تم توزيع أرباح هذه الفترة بنفس العملة مسبقاً' };
+    }
+
+    const rev = accounts.filter(a => a.category === 'revenue').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to, excludeClosing: true }), 0);
+    const exp = accounts.filter(a => a.category === 'expense').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to, excludeClosing: true }), 0);
     const periodProfit = Math.round((rev - exp) * 100) / 100;
     const retainedAcc = accounts.find(a => a.code === '3200');
     const amjad = getPartnerConfig('amjad');
@@ -1814,10 +1896,15 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const amjadPay = accounts.find(a => a.code === amjad.payableAccountCode);
     const nourPay = accounts.find(a => a.code === nour.payableAccountCode);
     if (!retainedAcc || !amjadPay || !nourPay) return { success: false, error: 'حسابات التوزيع غير مكتملة' };
-    if (periodProfit <= 0) return { success: false, error: 'صافي الربح للفترة صفر أو سالب، لا يوجد ربح للتوزيع' };
 
-    const amjadShare = Math.round(periodProfit * (amjad.profitSharePercent / 100) * 100) / 100;
-    const nourShare = Math.round((periodProfit - amjadShare) * 100) / 100;
+    const alreadyDistributedInPeriod = existingDistForCurrency
+      .filter(j => (!from || j.date >= from) && (!to || j.date <= to))
+      .reduce((s, j) => s + j.lines.filter(l => l.accountId === retainedAcc.id).reduce((ls, l) => ls + (Number(l.debit) || 0), 0), 0);
+    const distributable = Math.round((periodProfit - alreadyDistributedInPeriod) * 100) / 100;
+    if (distributable <= 0) return { success: false, error: 'لا يوجد صافي ربح غير موزّع للتوزيع في هذه الفترة' };
+
+    const amjadShare = Math.round(distributable * (amjad.profitSharePercent / 100) * 100) / 100;
+    const nourShare = Math.round((distributable - amjadShare) * 100) / 100;
     const sym = currency === 'SYP' ? 'ل.س' : '$';
     return addJournalEntry({
       entryNumber: `JE-DIST-${Date.now().toString().slice(-6)}`,
@@ -1826,8 +1913,9 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       currency,
       currencySymbol: sym,
       sourceType: 'profit_distribution',
+      sourceId: distSourceId,
       lines: [
-        { accountId: retainedAcc.id, accountCode: retainedAcc.code, accountName: retainedAcc.name, description: `توزيع أرباح الفترة`, debit: periodProfit, credit: 0 },
+        { accountId: retainedAcc.id, accountCode: retainedAcc.code, accountName: retainedAcc.name, description: `توزيع أرباح الفترة`, debit: distributable, credit: 0 },
         { accountId: amjadPay.id, accountCode: amjadPay.code, accountName: amjadPay.name, description: `حصة ${amjad.name} (${amjad.profitSharePercent}%)`, debit: 0, credit: amjadShare, partnerId: 'amjad' },
         { accountId: nourPay.id, accountCode: nourPay.code, accountName: nourPay.name, description: `حصة ${nour.name} (${nour.profitSharePercent}%)`, debit: 0, credit: nourShare, partnerId: 'nour' },
       ],
@@ -1835,6 +1923,14 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   const closeFiscalYear: AccountingContextType['closeFiscalYear'] = ({ year, currency, date }) => {
+    const closeSourceId = `JE-CLOSE-${year}-${currency}`;
+    const alreadyClosed = journalEntries.some(
+      j => j.status !== 'reversed' && (j.sourceId === closeSourceId || j.entryNumber === closeSourceId)
+    );
+    if (alreadyClosed) {
+      return { success: false, error: `تم إقفال السنة المالية ${year} بعملة ${currency} مسبقاً` };
+    }
+
     const retainedAcc = accounts.find(a => a.code === '3200');
     if (!retainedAcc) return { success: false, error: 'حساب الأرباح المبقاة (3200) غير موجود' };
     const from = `${year}-01-01`;
@@ -1845,7 +1941,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     let netYear = 0;
 
     accounts.filter(a => a.category === 'revenue').forEach(acc => {
-      const bal = getAccountBalance(acc.id, { currency, from, to });
+      const bal = getAccountBalance(acc.id, { currency, from, to, excludeClosing: true });
       if (Math.abs(bal) > 0.001) {
         netYear += bal;
         closingLines.push({
@@ -1860,7 +1956,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
 
     accounts.filter(a => a.category === 'expense').forEach(acc => {
-      const bal = getAccountBalance(acc.id, { currency, from, to });
+      const bal = getAccountBalance(acc.id, { currency, from, to, excludeClosing: true });
       if (Math.abs(bal) > 0.001) {
         netYear -= bal;
         closingLines.push({
@@ -1884,12 +1980,13 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         credit: netYear > 0 ? netYear : 0,
       });
       const res = addJournalEntry({
-        entryNumber: `JE-CLOSE-${year}-${currency}`,
+        entryNumber: closeSourceId,
         date,
         notes: `قيد إقفال السنة المالية ${year} (${sym})`,
         currency,
         currencySymbol: sym,
-        sourceType: 'correction',
+        sourceType: 'closing',
+        sourceId: closeSourceId,
         lines: closingLines,
       });
       if (!res.success) return res;
@@ -1901,7 +1998,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const drawAcc = accounts.find(a => a.code === partner.drawingsAccountCode);
       const capAcc = accounts.find(a => a.code === partner.capitalAccountCode);
       if (drawAcc && capAcc) {
-        const drawBal = getAccountBalance(drawAcc.id, { currency, to });
+        const drawBal = getAccountBalance(drawAcc.id, { currency, to, excludeClosing: true });
         if (drawBal > 0.001) {
           addJournalEntry({
             entryNumber: `JE-CLOSE-DRW-${year}-${pid}`,
@@ -1909,7 +2006,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             notes: `إقفال مسحوبات ${partner.name} لعام ${year}`,
             currency,
             currencySymbol: sym,
-            sourceType: 'correction',
+            sourceType: 'closing',
+            sourceId: `${closeSourceId}-DRAWINGS`,
             lines: [
               { accountId: capAcc.id, accountCode: capAcc.code, accountName: capAcc.name, description: `تخفيض رأس مال بالمسحوبات (${year})`, debit: drawBal, credit: 0, partnerId: pid },
               { accountId: drawAcc.id, accountCode: drawAcc.code, accountName: drawAcc.name, description: `إقفال مسحوبات ${partner.name} (${year})`, debit: 0, credit: drawBal, partnerId: pid },
@@ -2092,7 +2190,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }));
   };
 
-  // Helper: build balanced journal lines for an invoice (revenue, AR/cash, COGS, external cost)
+  // Helper: build balanced journal lines for an invoice (revenue, AR/cash, same-currency COGS, external cost)
   const buildInvoiceJournalLines = (inv: Invoice): JournalLine[] => {
     const revCode =
       inv.productionSource === 'dtf' ? '4110' :
@@ -2105,18 +2203,22 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       ? (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'))
       : (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'));
     const arAcc = accounts.find(a => a.code === '1130');
+    const taxAcc = accounts.find(a => a.code === '2120');
     const lines: JournalLine[] = [];
-    const remaining = Math.max(0, inv.totalAmount - inv.paidAmount);
+    const initialPaid = inv.initialPaidAmount !== undefined ? Number(inv.initialPaidAmount) : (Number(inv.paidAmount) || 0);
+    const remaining = Math.max(0, inv.totalAmount - initialPaid);
+    const taxAmt = Math.max(0, Number(inv.taxAmount) || 0);
+    const revAmount = taxAcc && taxAmt > 0 ? Math.max(0, inv.totalAmount - taxAmt) : inv.totalAmount;
 
     if (salesAcc && inv.totalAmount > 0) {
-      if (inv.paidAmount > 0 && paymentAcc) {
+      if (initialPaid > 0 && paymentAcc) {
         const methodLabel = inv.paymentMethod === 'sham_cash' ? 'محفظة شام كاش' : inv.paymentMethod === 'bank' ? 'حساب بنكي' : 'نقدي (خزينة)';
         lines.push({
           accountId: paymentAcc.id,
           accountCode: paymentAcc.code,
           accountName: paymentAcc.name,
           description: `تحصيل ${methodLabel} - مبيعات ${inv.invoiceNumber}`,
-          debit: inv.paidAmount,
+          debit: initialPaid,
           credit: 0,
         });
       }
@@ -2131,17 +2233,30 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           contactId: inv.customerId,
         });
       }
-      lines.push({
-        accountId: salesAcc.id,
-        accountCode: salesAcc.code,
-        accountName: salesAcc.name,
-        description: `إيراد مبيعات فاتورة ${inv.invoiceNumber}`,
-        debit: 0,
-        credit: inv.totalAmount,
-      });
+      if (revAmount > 0) {
+        lines.push({
+          accountId: salesAcc.id,
+          accountCode: salesAcc.code,
+          accountName: salesAcc.name,
+          description: `إيراد مبيعات فاتورة ${inv.invoiceNumber}`,
+          debit: 0,
+          credit: revAmount,
+        });
+      }
+      if (taxAcc && taxAmt > 0) {
+        lines.push({
+          accountId: taxAcc.id,
+          accountCode: taxAcc.code,
+          accountName: taxAcc.name,
+          description: `ضريبة مبيعات فاتورة ${inv.invoiceNumber}`,
+          debit: 0,
+          credit: taxAmt,
+        });
+      }
     }
 
-    // Phase 3.3: COGS for product items (Debit 5050 / Credit 1140)
+    // Phase 3.3: COGS for product items matching invoice currency (cross-currency COGS posted separately)
+    const invCurrency: Currency = inv.currency || 'USD';
     const cogsAcc = accounts.find(a => a.code === '5050') || accounts.find(a => a.code === '5140');
     const invAcc = accounts.find(a => a.code === '1140');
     if (cogsAcc && invAcc) {
@@ -2149,6 +2264,8 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       inv.items.forEach(it => {
         if (it.productId && (Number(it.quantity) || 0) > 0) {
           const prod = products.find(p => p.id === it.productId);
+          const prodCurr: Currency = prod?.currency || invCurrency;
+          if (prodCurr !== invCurrency) return;
           const unitCost = it.costPrice !== undefined ? Number(it.costPrice) : (Number(prod?.costPrice) || 0);
           totalCogs += unitCost * Number(it.quantity);
         }
@@ -2207,6 +2324,48 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return lines;
   };
 
+  // Post separate balanced COGS entries for products whose stock currency differs from invoice currency
+  const postCrossCurrencyCogs = (inv: Invoice) => {
+    const invCurrency: Currency = inv.currency || 'USD';
+    const cogsAcc = accounts.find(a => a.code === '5050') || accounts.find(a => a.code === '5140');
+    const invAcc = accounts.find(a => a.code === '1140');
+    if (!cogsAcc || !invAcc) return;
+
+    const byProdCurrency = new Map<Currency, number>();
+    inv.items.forEach(it => {
+      if (!it.productId || (Number(it.quantity) || 0) <= 0) return;
+      const prod = products.find(p => p.id === it.productId);
+      const prodCurr: Currency = prod?.currency || invCurrency;
+      if (prodCurr === invCurrency) return;
+      const unitCost = it.costPrice !== undefined ? Number(it.costPrice) : (Number(prod?.costPrice) || 0);
+      const cost = unitCost * Number(it.quantity);
+      if (cost > 0) {
+        byProdCurrency.set(prodCurr, (byProdCurrency.get(prodCurr) || 0) + cost);
+      }
+    });
+
+    byProdCurrency.forEach((rawCost, prodCurr) => {
+      const totalCost = Math.round(rawCost * 100) / 100;
+      if (totalCost <= 0) return;
+      const sym = prodCurr === 'SYP' ? 'ل.س' : '$';
+      addJournalEntry({
+        entryNumber: `JE-COGS-${inv.invoiceNumber}-${prodCurr}`,
+        date: inv.date,
+        reference: inv.invoiceNumber,
+        notes: `تكلفة بضاعة مباعة بعملة المخزون (${prodCurr}) - فاتورة ${inv.invoiceNumber}`,
+        currency: prodCurr,
+        currencySymbol: sym,
+        sourceType: 'invoice',
+        sourceId: inv.id,
+        exchangeRate: inv.exchangeRate || globalExchangeRate,
+        lines: [
+          { accountId: cogsAcc.id, accountCode: cogsAcc.code, accountName: cogsAcc.name, description: `تكلفة بضاعة مباعة (${prodCurr}) - ${inv.invoiceNumber}`, debit: totalCost, credit: 0 },
+          { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `صرف مخزون مباع (${prodCurr}) - ${inv.invoiceNumber}`, debit: 0, credit: totalCost },
+        ],
+      });
+    });
+  };
+
   // Add Invoice
   const addInvoice = (invoiceData: Omit<Invoice, 'id' | 'createdAt'>) => {
     const currency: Currency = invoiceData.currency || 'USD';
@@ -2217,6 +2376,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     const newInvoice: Invoice = {
       ...invoiceData,
+      initialPaidAmount: invoiceData.initialPaidAmount !== undefined ? invoiceData.initialPaidAmount : invoiceData.paidAmount,
       currency,
       currencySymbol,
       exchangeRate: invoiceData.exchangeRate || globalExchangeRate,
@@ -2265,29 +2425,37 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         lines
       });
     }
+    postCrossCurrencyCogs(newInvoice);
   };
 
-  // Update Invoice (Phase 5.3: reverse old entry + post new entry)
+  // Update Invoice (Phase 5.3: reverse only original 'invoice' entry, preserving 'invoice_payment' entries)
   const updateInvoice = (updatedInvoice: Invoice) => {
     const oldInv = invoices.find(i => i.id === updatedInvoice.id);
     if (!oldInv) return;
 
-    setInvoices(prev => prev.map(inv => inv.id === updatedInvoice.id ? updatedInvoice : inv));
+    const normalizedUpdated: Invoice = {
+      ...updatedInvoice,
+      initialPaidAmount: updatedInvoice.initialPaidAmount !== undefined
+        ? updatedInvoice.initialPaidAmount
+        : (oldInv.initialPaidAmount !== undefined ? oldInv.initialPaidAmount : oldInv.paidAmount),
+    };
+
+    setInvoices(prev => prev.map(inv => inv.id === normalizedUpdated.id ? normalizedUpdated : inv));
     syncRowToCloud('accounting_invoices', {
-      id: updatedInvoice.id,
-      invoice_number: updatedInvoice.invoiceNumber,
-      customer_id: updatedInvoice.customerId,
-      customer_name: updatedInvoice.customerName,
-      date: updatedInvoice.date,
-      due_date: updatedInvoice.dueDate,
-      currency: updatedInvoice.currency || 'USD',
-      currency_symbol: updatedInvoice.currencySymbol || '$',
-      total_amount: updatedInvoice.totalAmount,
-      paid_amount: updatedInvoice.paidAmount,
-      status: updatedInvoice.status,
-      sale_type: updatedInvoice.saleType || 'service',
-      payment_method: updatedInvoice.paymentMethod || 'cash',
-      data: updatedInvoice,
+      id: normalizedUpdated.id,
+      invoice_number: normalizedUpdated.invoiceNumber,
+      customer_id: normalizedUpdated.customerId,
+      customer_name: normalizedUpdated.customerName,
+      date: normalizedUpdated.date,
+      due_date: normalizedUpdated.dueDate,
+      currency: normalizedUpdated.currency || 'USD',
+      currency_symbol: normalizedUpdated.currencySymbol || '$',
+      total_amount: normalizedUpdated.totalAmount,
+      paid_amount: normalizedUpdated.paidAmount,
+      status: normalizedUpdated.status,
+      sale_type: normalizedUpdated.saleType || 'service',
+      payment_method: normalizedUpdated.paymentMethod || 'cash',
+      data: normalizedUpdated,
       updated_at: new Date().toISOString(),
     });
 
@@ -2297,30 +2465,39 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         adjustProductStock(item.productId, item.quantity, `إلغاء خصم لتعديل فاتورة ${oldInv.invoiceNumber}`, false);
       }
     });
-    updatedInvoice.items.forEach(item => {
+    normalizedUpdated.items.forEach(item => {
       if (item.productId && item.quantity > 0) {
-        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات معدلة ${updatedInvoice.invoiceNumber}`, false);
+        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات معدلة ${normalizedUpdated.invoiceNumber}`, false);
       }
     });
 
-    // Reverse old posted entry and post fresh balanced entry
-    reverseEntriesBySource(updatedInvoice.id, [updatedInvoice.invoiceNumber, `JE-INV-${updatedInvoice.invoiceNumber}`], `تعديل الفاتورة ${updatedInvoice.invoiceNumber}`);
+    // Reverse only 'invoice' source entries (keep 'invoice_payment' entries untouched)
+    const entriesToReverse = journalEntries.filter(
+      j =>
+        j.status !== 'reversed' &&
+        j.sourceType !== 'reversal' &&
+        j.sourceType !== 'invoice_payment' &&
+        ((j.sourceId === normalizedUpdated.id && j.sourceType === 'invoice') ||
+          (!j.sourceId && (j.reference === normalizedUpdated.invoiceNumber || j.reference === oldInv.invoiceNumber || j.entryNumber === `JE-INV-${oldInv.invoiceNumber}`)))
+    );
+    entriesToReverse.forEach(j => reverseJournalEntry(j.id, `تعديل الفاتورة ${normalizedUpdated.invoiceNumber}`));
 
-    const lines = buildInvoiceJournalLines(updatedInvoice);
+    const lines = buildInvoiceJournalLines(normalizedUpdated);
     if (lines.length >= 2) {
       addJournalEntry({
-        entryNumber: `JE-INV-${updatedInvoice.invoiceNumber}-R${Date.now().toString().slice(-3)}`,
-        date: updatedInvoice.date,
-        reference: updatedInvoice.invoiceNumber,
-        notes: `تعديل مبيعات الفاتورة ${updatedInvoice.invoiceNumber} للعميل ${updatedInvoice.customerName} (${updatedInvoice.currencySymbol || '$'})`,
-        currency: updatedInvoice.currency || 'USD',
-        currencySymbol: updatedInvoice.currencySymbol || '$',
+        entryNumber: `JE-INV-${normalizedUpdated.invoiceNumber}-R${Date.now().toString().slice(-3)}`,
+        date: normalizedUpdated.date,
+        reference: normalizedUpdated.invoiceNumber,
+        notes: `تعديل مبيعات الفاتورة ${normalizedUpdated.invoiceNumber} للعميل ${normalizedUpdated.customerName} (${normalizedUpdated.currencySymbol || '$'})`,
+        currency: normalizedUpdated.currency || 'USD',
+        currencySymbol: normalizedUpdated.currencySymbol || '$',
         sourceType: 'invoice',
-        sourceId: updatedInvoice.id,
-        exchangeRate: updatedInvoice.exchangeRate || globalExchangeRate,
+        sourceId: normalizedUpdated.id,
+        exchangeRate: normalizedUpdated.exchangeRate || globalExchangeRate,
         lines
       });
     }
+    postCrossCurrencyCogs(normalizedUpdated);
   };
 
   // Phase 5.4: Safe markInvoicePaid (no side effects inside setState updater, supports partial payment)
@@ -2830,15 +3007,24 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const totalAssets = accounts
     .filter(a => a.category === 'asset')
-    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0);
+    .reduce((sum, a) => {
+      const bal = getAccountBalance(a.id, { currency: 'USD' });
+      return sum + (a.type === 'debit' ? bal : -bal);
+    }, 0);
 
   const totalLiabilities = accounts
     .filter(a => a.category === 'liability')
-    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0);
+    .reduce((sum, a) => {
+      const bal = getAccountBalance(a.id, { currency: 'USD' });
+      return sum + (a.type === 'credit' ? bal : -bal);
+    }, 0);
 
   const totalEquity = accounts
     .filter(a => a.category === 'equity')
-    .reduce((sum, a) => sum + getAccountBalance(a.id, { currency: 'USD' }), 0) + netProfit;
+    .reduce((sum, a) => {
+      const bal = getAccountBalance(a.id, { currency: 'USD' });
+      return sum + (a.type === 'credit' ? bal : -bal);
+    }, 0) + netProfit;
 
   return (
     <AccountingContext.Provider value={{
@@ -2856,6 +3042,9 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       cloudSyncStatus,
       cloudSyncMessage,
       isCloudEnabled,
+      cloudUserEmail,
+      signInWithCloudEmail,
+      signOutCloud,
       refreshFromCloud,
       pushAllToCloud,
       addAccount,

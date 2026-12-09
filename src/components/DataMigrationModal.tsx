@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useAccounting } from '../context/AccountingContext';
 import type { Currency, ExpensePayer, JournalLine } from '../types/accounting';
 
@@ -19,6 +19,7 @@ interface MigrationSuggestion {
   targetPartner?: 'amjad' | 'nour'; // For 3100 direct balance
   buildEntry: (payerChoice?: ExpensePayer, targetPartner?: 'amjad' | 'nour') => {
     notes: string;
+    date?: string;
     lines: JournalLine[];
   } | null;
 }
@@ -43,14 +44,27 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
   const [assetPayers, setAssetPayers] = useState<Record<string, ExpensePayer>>({});
   const [parentTargets, setParentTargets] = useState<Record<string, 'amjad' | 'nour'>>({});
   const [resultMsg, setResultMsg] = useState<string | null>(null);
+  const [hasApplied, setHasApplied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setHasApplied(false);
+      setResultMsg(null);
+    }
+  }, [isOpen]);
 
   const suggestions = useMemo<MigrationSuggestion[]>(() => {
     if (!isOpen) return [];
     const list: MigrationSuggestion[] = [];
+    const hasCorrectionFor = (suggestionId: string) =>
+      journalEntries.some(j => j.status !== 'reversed' && j.sourceId === suggestionId);
 
-    // 1. Old partner-paid expenses credited to cash/bank instead of partner payable (2141/2142)
+    // 1. Old partner-paid expenses credited to cash/bank instead of partner payable (2141/2142) or capital (3110/3120 if 12xx)
     expenses.forEach(exp => {
       if (exp.paidBy !== 'amjad' && exp.paidBy !== 'nour') return;
+      const suggestionId = `mig_exp_${exp.id}`;
+      if (hasCorrectionFor(suggestionId)) return;
+
       const je = journalEntries.find(
         j =>
           j.status !== 'reversed' &&
@@ -60,13 +74,19 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
       const cashLine = je.lines.find(l => l.credit > 0 && ['1110', '1120', '1125'].includes(l.accountCode));
       if (!cashLine) return;
 
-      const partnerCode = exp.paidBy === 'amjad' ? '2141' : '2142';
-      const partnerAcc = accounts.find(a => a.code === partnerCode);
+      const expAcc = accounts.find(a => a.id === exp.accountId);
       const cashAcc = accounts.find(a => a.id === cashLine.accountId);
-      if (!partnerAcc || !cashAcc) return;
+      if (!cashAcc) return;
+
+      const { account: partnerAcc, partnerId } = resolveFundingAccount({
+        payer: exp.paidBy,
+        debitAccount: expAcc || cashAcc,
+        paymentMethod: 'cash',
+        isPaid: true,
+      });
 
       list.push({
-        id: `mig_exp_${exp.id}`,
+        id: suggestionId,
         kind: 'expense_payer',
         title: `تصحيح مصروف مدفوع من ${exp.paidBy === 'amjad' ? 'أمجد' : 'نور'}: ${exp.billNumber}`,
         details: `تم قيده سابقاً على ${cashAcc.name} بمبلغ ${exp.currencySymbol || '$'}${exp.amount.toLocaleString()} — الصحيح: ${partnerAcc.name}`,
@@ -77,19 +97,21 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
           notes: `تصحيح دافع مصروف ${exp.billNumber} (${exp.paidBy === 'amjad' ? 'أمجد' : 'نور'})`,
           lines: [
             { accountId: cashAcc.id, accountCode: cashAcc.code, accountName: cashAcc.name, description: `رد مبلغ مصروف ${exp.billNumber} للصندوق`, debit: exp.amount, credit: 0 },
-            { accountId: partnerAcc.id, accountCode: partnerAcc.code, accountName: partnerAcc.name, description: `إثبات مستحق ${exp.paidBy === 'amjad' ? 'أمجد' : 'نور'} عن ${exp.billNumber}`, debit: 0, credit: exp.amount, partnerId: exp.paidBy },
+            { accountId: partnerAcc.id, accountCode: partnerAcc.code, accountName: partnerAcc.name, description: `إثبات ${partnerAcc.name} عن ${exp.billNumber}`, debit: 0, credit: exp.amount, partnerId },
           ],
         }),
       });
     });
 
-    // 2. Existing products with stock > 0 and no product_purchase journal entry
+    // 2. Existing products with stock > 0 and no product_purchase or migration journal entry
     const invAcc = accounts.find(a => a.code === '1140');
     const capParent = accounts.find(a => a.code === '3100');
     if (invAcc) {
       products.forEach(prod => {
         const val = Math.round((Number(prod.costPrice) || 0) * (Number(prod.quantity) || 0) * 100) / 100;
         if (val <= 0) return;
+        const suggestionId = `mig_prd_${prod.id}`;
+        if (hasCorrectionFor(suggestionId)) return;
         const hasJe = journalEntries.some(
           j => j.status !== 'reversed' && j.sourceType === 'product_purchase' && j.sourceId === prod.id
         );
@@ -97,7 +119,7 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
 
         const payer = prod.paidBy || 'abc';
         list.push({
-          id: `mig_prd_${prod.id}`,
+          id: suggestionId,
           kind: 'product_opening',
           title: `رصيد افتتاحي لبضاعة: ${prod.name}`,
           details: `الكمية ${prod.quantity} × ${prod.costPrice} = ${prod.currencySymbol || '$'}${val.toLocaleString()} (بدون قيد شراء سابق)`,
@@ -125,6 +147,8 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
     assets.forEach(ast => {
       const price = Number(ast.purchasePrice) || 0;
       if (price <= 0) return;
+      const suggestionId = `mig_ast_${ast.id}`;
+      if (hasCorrectionFor(suggestionId)) return;
       const hasJe = journalEntries.some(
         j => j.status !== 'reversed' && j.sourceType === 'asset' && j.sourceId === ast.id
       );
@@ -135,7 +159,7 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
       if (!assetAcc) return;
 
       list.push({
-        id: `mig_ast_${ast.id}`,
+        id: suggestionId,
         kind: 'asset_opening',
         title: `أصل ثابت بدون قيد: ${ast.name} (${ast.code})`,
         details: `سعر الشراء: ${ast.currencySymbol || '$'}${price.toLocaleString()} — اختر من دفع ثمنه`,
@@ -152,6 +176,7 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
           });
           return {
             notes: `إثبات أصل ثابت سابق: ${ast.name}`,
+            date: ast.purchaseDate || undefined,
             lines: [
               { accountId: assetAcc.id, accountCode: assetAcc.code, accountName: assetAcc.name, description: `إثبات أصل ثابت: ${ast.name}`, debit: price, credit: 0 },
               { accountId: creditAcc.id, accountCode: creditAcc.code, accountName: creditAcc.name, description: `تمويل أصل سابق (${payerChoice})`, debit: 0, credit: price, partnerId },
@@ -167,12 +192,14 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
     journalEntries.forEach(je => {
       if (je.status === 'reversed' || je.sourceType === 'reversal') return;
       if (!je.entryNumber.startsWith('JE-INV-')) return;
+      const suggestionId = `mig_orp_${je.id}`;
+      if (hasCorrectionFor(suggestionId) || journalEntries.some(r => r.reversalOf === je.id)) return;
       const refExists = (je.reference && invNums.has(je.reference)) || (je.sourceId && invIds.has(je.sourceId));
       if (refExists) return;
 
       const amt = je.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
       list.push({
-        id: `mig_orp_${je.id}`,
+        id: suggestionId,
         kind: 'orphan_invoice_je',
         title: `قيد يتيم لفاتورة محذوفة: ${je.entryNumber}`,
         details: `القيد بتاريخ ${je.date} بمبلغ ${je.currencySymbol || '$'}${amt.toLocaleString()} لكن الفاتورة غير موجودة — يُقترح عكسه`,
@@ -186,10 +213,12 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
     // 5. Direct balance on parent 3100
     if (capParent) {
       (['USD', 'SYP'] as Currency[]).forEach(curr => {
+        const suggestionId = `mig_3100_${curr}`;
+        if (hasCorrectionFor(suggestionId)) return;
         const directBal = getAccountBalance(capParent.id, { currency: curr, includeChildren: false });
         if (Math.abs(directBal) > 0.01) {
           list.push({
-            id: `mig_3100_${curr}`,
+            id: suggestionId,
             kind: 'parent_3100_balance',
             title: `رصيد مباشر على الحساب الأب 3100 (${curr})`,
             details: `يوجد رصيد ${curr === 'SYP' ? 'ل.س' : '$'}${directBal.toLocaleString()} على الحساب 3100 — اختر لأي شريك يُنقل`,
@@ -237,7 +266,7 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
     selectedIds[s.id] !== undefined ? selectedIds[s.id] : s.selected;
 
   const handleApplySelected = () => {
-    if (!backupDownloaded) return;
+    if (!backupDownloaded || hasApplied) return;
     const today = new Date().toISOString().split('T')[0];
     let appliedCount = 0;
 
@@ -258,7 +287,7 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
       const sym = s.currency === 'SYP' ? 'ل.س' : '$';
       const res = addJournalEntry({
         entryNumber: `JE-COR-${Date.now().toString().slice(-5)}-${appliedCount + 1}`,
-        date: today,
+        date: built.date || today,
         notes: built.notes,
         currency: s.currency,
         currencySymbol: sym,
@@ -269,6 +298,8 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
       if (res.success) appliedCount++;
     });
 
+    setHasApplied(true);
+    setSelectedIds({});
     setResultMsg(`تم اعتماد وترحيل ${appliedCount} قيد تصحيحي بنجاح ✓ يمكنك الآن مراجعة ميزان المراجعة والميزانية.`);
   };
 
@@ -385,10 +416,10 @@ export const DataMigrationModal: React.FC<DataMigrationModalProps> = ({ isOpen, 
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!backupDownloaded || suggestions.length === 0}
+            disabled={!backupDownloaded || suggestions.length === 0 || hasApplied}
             onClick={handleApplySelected}
           >
-            ✓ اعتماد وترحيل البنود المختارة
+            {hasApplied ? '✓ تم الاعتماد' : '✓ اعتماد وترحيل البنود المختارة'}
           </button>
         </div>
       </div>

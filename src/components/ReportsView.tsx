@@ -49,6 +49,7 @@ export const ReportsView: React.FC = () => {
       from: isBalanceSheetAccount ? undefined : startDate,
       to: endDate,
       includeChildren,
+      excludeClosing: !isBalanceSheetAccount,
     });
   };
 
@@ -199,7 +200,7 @@ export const ReportsView: React.FC = () => {
             {[
               { id: 'month', label: 'هذا الشهر' },
               { id: 'quarter', label: 'الربع الحالي' },
-              { id: 'year', label: 'السنة المالية 2026' },
+              { id: 'year', label: `السنة المالية ${new Date().getFullYear()}` },
               { id: 'all', label: 'كافة الفترات' },
             ].map(p => (
               <button

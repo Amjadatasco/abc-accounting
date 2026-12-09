@@ -1241,6 +1241,21 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                     </div>
                   </div>
 
+                  {selectedProduct && selectedProduct.currency !== currency && (
+                    <div style={{
+                      marginTop: '0.65rem',
+                      padding: '0.5rem 0.85rem',
+                      backgroundColor: '#fef3c7',
+                      color: '#92400e',
+                      border: '1px solid #fcd34d',
+                      borderRadius: '6px',
+                      fontSize: '0.82rem',
+                      fontWeight: 700
+                    }}>
+                      ⚠️ تنبيه: عملة البضاعة في المخزون ({selectedProduct.currency === 'SYP' ? 'ليرة سورية' : 'دولار أمريكي'}) تختلف عن عملة الفاتورة المختارة ({currency === 'SYP' ? 'ل.س' : '$'}). سيتم ترحيل تكلفة البضاعة المباعة بعملة المخزون تلقائياً.
+                    </div>
+                  )}
+
                   {/* Second row: Exchange rate input field */}
                   {/* Live Conversion Preview (uses global exchange rate from top bar for new entries) */}
                   {currentTotalNum > 0 && (

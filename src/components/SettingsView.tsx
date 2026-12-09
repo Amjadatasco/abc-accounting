@@ -17,6 +17,9 @@ export const SettingsView: React.FC = () => {
     cloudSyncStatus,
     cloudSyncMessage,
     isCloudEnabled,
+    cloudUserEmail,
+    signInWithCloudEmail,
+    signOutCloud,
     refreshFromCloud
   } = useAccounting();
 
@@ -38,6 +41,27 @@ export const SettingsView: React.FC = () => {
   const [cloudTestSuccess, setCloudTestSuccess] = useState<boolean | null>(null);
   const [showSqlModal, setShowSqlModal] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMsg, setAuthMsg] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const handleCloudSignIn = async () => {
+    if (!authEmail.trim() || !authPassword) {
+      setAuthMsg('يرجى إدخال البريد الإلكتروني وكلمة المرور');
+      return;
+    }
+    setAuthLoading(true);
+    setAuthMsg('');
+    const res = await signInWithCloudEmail(authEmail, authPassword);
+    setAuthLoading(false);
+    if (res.success) {
+      setAuthPassword('');
+      setAuthMsg('تم تسجيل الدخول وتحديث البيانات بنجاح ✓');
+    } else {
+      setAuthMsg(`فشل تسجيل الدخول: ${res.error || 'بيانات غير صحيحة'}`);
+    }
+  };
 
   const handleChange = (field: keyof CompanySettings, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -447,6 +471,66 @@ export const SettingsView: React.FC = () => {
                   📋 كود الـ SQL للجداول
                 </button>
               </div>
+
+              {isCloudEnabled && (
+                <div style={{
+                  marginTop: '0.5rem',
+                  padding: '0.85rem',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.85rem', marginBottom: '0.5rem', color: '#1e293b' }}>
+                    🔐 حساب مصادقة Supabase (اختياري / عند تفعيل RLS)
+                  </div>
+                  {cloudUserEmail ? (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#15803d' }}>
+                        ✓ مسجّل الدخول كـ: {cloudUserEmail}
+                      </span>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={signOutCloud} style={{ color: '#b91c1c', borderColor: '#fca5a5' }}>
+                        تسجيل الخروج
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <input
+                          type="email"
+                          className="form-input"
+                          placeholder="البريد الإلكتروني..."
+                          value={authEmail}
+                          onChange={e => setAuthEmail(e.target.value)}
+                          style={{ flex: 1, minWidth: '160px', fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
+                          dir="ltr"
+                        />
+                        <input
+                          type="password"
+                          className="form-input"
+                          placeholder="كلمة المرور..."
+                          value={authPassword}
+                          onChange={e => setAuthPassword(e.target.value)}
+                          style={{ flex: 1, minWidth: '140px', fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
+                          dir="ltr"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={handleCloudSignIn}
+                          disabled={authLoading}
+                        >
+                          {authLoading ? 'جاري الدخول...' : 'دخول'}
+                        </button>
+                      </div>
+                      {authMsg && (
+                        <div style={{ fontSize: '0.78rem', fontWeight: 700, color: authMsg.includes('✓') ? '#15803d' : '#b91c1c' }}>
+                          {authMsg}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"

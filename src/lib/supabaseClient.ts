@@ -73,7 +73,9 @@ export function getSupabaseClient(): SupabaseClient | null {
     currentKey = config.anonKey;
     activeClient = createClient(config.url, config.anonKey, {
       auth: {
-        persistSession: false,
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
       },
     });
     return activeClient;

@@ -38,6 +38,7 @@ export type JournalSourceType =
   | 'partner_repayment'
   | 'partner_drawing'
   | 'profit_distribution'
+  | 'closing'
   | 'manual'
   | 'correction'
   | 'reversal';
@@ -228,6 +229,7 @@ export interface Invoice {
   paymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
   status: 'paid' | 'partial' | 'unpaid' | 'cancelled';
   paidAmount: number;
+  initialPaidAmount?: number; // المبلغ المدفوع عند إنشاء الفاتورة فقط (لعدم ضياع الدفعات اللاحقة عند التعديل)
   notes?: string;
   internalNotes?: string;
   costPrice?: number; // تكلفة رأس المال الفردية للقطعة
