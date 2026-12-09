@@ -76,9 +76,21 @@ CREATE TABLE IF NOT EXISTS public.accounting_journal (
     currency TEXT DEFAULT 'USD',
     currency_symbol TEXT DEFAULT '$',
     total_amount NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    source_type TEXT DEFAULT 'manual',
+    source_id TEXT,
+    status TEXT DEFAULT 'posted',
+    exchange_rate NUMERIC(15, 4),
+    reversal_of TEXT,
     data JSONB NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+-- إضافة الأعمدة الجديدة للجداول القائمة إن لم تكن موجودة
+ALTER TABLE public.accounting_journal ADD COLUMN IF NOT EXISTS source_type TEXT DEFAULT 'manual';
+ALTER TABLE public.accounting_journal ADD COLUMN IF NOT EXISTS source_id TEXT;
+ALTER TABLE public.accounting_journal ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'posted';
+ALTER TABLE public.accounting_journal ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC(15, 4);
+ALTER TABLE public.accounting_journal ADD COLUMN IF NOT EXISTS reversal_of TEXT;
 
 -- فهارس للبحث السريع وتصفية التواريخ
 CREATE INDEX IF NOT EXISTS idx_invoices_date ON public.accounting_invoices(date);
@@ -95,25 +107,31 @@ ALTER TABLE public.accounting_invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.accounting_expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.accounting_journal ENABLE ROW LEVEL SECURITY;
 
--- سياسات الوصول الكامل المفتوح للمفتاح العام (Anon Access Policies)
--- تسمح لتطبيق الويب بالقراءة والكتابة والتعديل والحذف بسلاسة
+-- سياسات الأمان للمستخدمين المصادق عليهم فقط (Authenticated Only)
+-- ملاحظة: فعّل Email/Password Auth في Supabase ثم أنشئ حساب المستخدم قبل تطبيق هذه السياسات
 DO $$ 
 BEGIN
     DROP POLICY IF EXISTS "Public access settings" ON public.accounting_settings;
-    CREATE POLICY "Public access settings" ON public.accounting_settings FOR ALL USING (true) WITH CHECK (true);
+    CREATE POLICY "Authenticated access settings" ON public.accounting_settings FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 
     DROP POLICY IF EXISTS "Public access accounts" ON public.accounting_accounts;
-    CREATE POLICY "Public access accounts" ON public.accounting_accounts FOR ALL USING (true) WITH CHECK (true);
+    CREATE POLICY "Authenticated access accounts" ON public.accounting_accounts FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 
     DROP POLICY IF EXISTS "Public access contacts" ON public.accounting_contacts;
-    CREATE POLICY "Public access contacts" ON public.accounting_contacts FOR ALL USING (true) WITH CHECK (true);
+    CREATE POLICY "Authenticated access contacts" ON public.accounting_contacts FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 
     DROP POLICY IF EXISTS "Public access invoices" ON public.accounting_invoices;
-    CREATE POLICY "Public access invoices" ON public.accounting_invoices FOR ALL USING (true) WITH CHECK (true);
+    CREATE POLICY "Authenticated access invoices" ON public.accounting_invoices FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 
     DROP POLICY IF EXISTS "Public access expenses" ON public.accounting_expenses;
-    CREATE POLICY "Public access expenses" ON public.accounting_expenses FOR ALL USING (true) WITH CHECK (true);
+    CREATE POLICY "Authenticated access expenses" ON public.accounting_expenses FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 
+    -- جدول قيود اليومية: SELECT و INSERT و UPDATE فقط — بدون DELETE لمنع حذف القيود المرحّلة
     DROP POLICY IF EXISTS "Public access journal" ON public.accounting_journal;
-    CREATE POLICY "Public access journal" ON public.accounting_journal FOR ALL USING (true) WITH CHECK (true);
+    DROP POLICY IF EXISTS "Authenticated select journal" ON public.accounting_journal;
+    DROP POLICY IF EXISTS "Authenticated insert journal" ON public.accounting_journal;
+    DROP POLICY IF EXISTS "Authenticated update journal" ON public.accounting_journal;
+    CREATE POLICY "Authenticated select journal" ON public.accounting_journal FOR SELECT USING (auth.role() = 'authenticated');
+    CREATE POLICY "Authenticated insert journal" ON public.accounting_journal FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+    CREATE POLICY "Authenticated update journal" ON public.accounting_journal FOR UPDATE USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
 END $$;

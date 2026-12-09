@@ -8,6 +8,7 @@ import {
 } from '../lib/supabaseClient';
 import { SUPABASE_SETUP_SQL } from '../data/supabaseSql';
 import { BackupModal } from './BackupModal';
+import { DataMigrationModal } from './DataMigrationModal';
 
 export const SettingsView: React.FC = () => {
   const { 
@@ -22,6 +23,7 @@ export const SettingsView: React.FC = () => {
   const [formData, setFormData] = useState<CompanySettings>(companySettings);
   const [successMsg, setSuccessMsg] = useState('');
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
+  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
 
   React.useEffect(() => {
     setFormData(companySettings);
@@ -446,6 +448,15 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setIsMigrationModalOpen(true)}
+                style={{ fontWeight: 800, borderColor: '#f59e0b', color: '#b45309', backgroundColor: '#fffbeb' }}
+              >
+                🔄 ترحيل وتصحيح البيانات القديمة للنظام المحاسبي الجديد
+              </button>
+
             </div>
           </div>
 
@@ -518,6 +529,12 @@ export const SettingsView: React.FC = () => {
       <BackupModal 
         isOpen={isBackupModalOpen} 
         onClose={() => setIsBackupModalOpen(false)} 
+      />
+
+      {/* Phase 7: Data Migration & Correction Preview Modal */}
+      <DataMigrationModal
+        isOpen={isMigrationModalOpen}
+        onClose={() => setIsMigrationModalOpen(false)}
       />
     </div>
   );
