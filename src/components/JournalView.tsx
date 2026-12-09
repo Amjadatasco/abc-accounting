@@ -28,6 +28,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
   const [filterEndDate, setFilterEndDate] = useState('');
   const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
+  const [showHiddenAccounts, setShowHiddenAccounts] = useState(false);
 
   // New Entry Form State
   const [entryCurrency, setEntryCurrency] = useState<Currency>('USD');
@@ -438,11 +439,17 @@ export const JournalView: React.FC<JournalViewProps> = ({
                   />
                 </div>
 
-                <div style={{ marginTop: '1.5rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ marginTop: '1.5rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <h4 style={{ fontSize: '0.95rem', fontWeight: 800 }}>أسطر القيد (أطراف الحسابات)</h4>
-                  <button type="button" className="btn btn-sm btn-outline" onClick={addLine}>
-                    + إضافة سطر إضافي
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', color: 'var(--text-muted)' }}>
+                      <input type="checkbox" checked={showHiddenAccounts} onChange={e => setShowHiddenAccounts(e.target.checked)} />
+                      إظهار تفاصيل الشركاء
+                    </label>
+                    <button type="button" className="btn btn-sm btn-outline" onClick={addLine}>
+                      + إضافة سطر إضافي
+                    </button>
+                  </div>
                 </div>
 
                 <div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
@@ -468,7 +475,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                               style={{ padding: '0.45rem 0.6rem', fontSize: '0.85rem' }}
                             >
                               <option value="">-- اختر الحساب --</option>
-                              {accounts.map(acc => (
+                              {accounts.filter(acc => showHiddenAccounts || !acc.hiddenInUI).map(acc => (
                                 <option key={acc.id} value={acc.id}>
                                   {acc.code} - {acc.name} ({acc.category})
                                 </option>

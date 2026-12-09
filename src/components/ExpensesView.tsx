@@ -162,28 +162,11 @@ export const ExpensesView: React.FC = () => {
       });
     } else {
       assignedBillNumber = `EXP-2026-${String(expenses.length + 1).padStart(3, '0')}`;
-      addExpense({
-        billNumber: assignedBillNumber,
-        vendorId: finalVendorId,
-        vendorName: nameTrimmed,
-        accountId: finalAccountId,
-        date,
-        amount: finalAmount,
-        taxAmount: parseFloat(taxAmount) || 0,
-        currency: expenseCurrency,
-        currencySymbol: expCurrSym,
-        exchangeRate: finalRate,
-        equivalentAmount: finalEquivalent,
-        paymentMethod,
-        paidBy,
-        status,
-        notes
-      });
 
-      // Automatically register to Assets (الأصول والماكينات) if it's an Asset account and requested
-      if (isAssetAccount && autoAddToAssets) {
+      // Phase 4.4: Single path for fixed assets (12xx) — route directly to addAsset (no duplicate expense entry)
+      if (isAssetAccount) {
         const lower = `${nameTrimmed} ${notes} ${customAccountName}`.toLowerCase();
-        let cat: 'printers' | 'heat_press' | 'laser' | 'equipment' | 'other' = 'other';
+        let cat: 'printers' | 'heat_press' | 'laser' | 'equipment' | 'leasehold' | 'other' = 'other';
         let pKey: any = undefined;
 
         if (lower.includes('dtf') || lower.includes('ديتياف') || lower.includes('يونيفورم')) {
@@ -204,17 +187,19 @@ export const ExpensesView: React.FC = () => {
         } else if (lower.includes('لابتوب') || lower.includes('كمبيوتر') || lower.includes('شاشة') || lower.includes('laptop') || lower.includes('pc')) {
           cat = 'equipment';
         } else if (lower.includes('سقيفة') || lower.includes('واجهة') || lower.includes('ديكور') || lower.includes('سحاب') || lower.includes('محل')) {
-          cat = 'other';
+          cat = 'leasehold';
         } else {
           cat = 'equipment';
         }
 
         const effectiveAssetName = assetCustomName.trim() || notes.trim() || nameTrimmed || 'أصل جديد';
+        const chosenAssetAcc = accounts.find(a => a.id === finalAccountId);
 
         addAsset({
           name: effectiveAssetName,
           code: `AST-${Date.now().toString().slice(-4)}`,
           category: cat,
+          accountCode: chosenAssetAcc?.code || '1210',
           productionSourceKey: pKey,
           purchasePrice: finalAmount,
           currency: expenseCurrency,
@@ -223,10 +208,28 @@ export const ExpensesView: React.FC = () => {
           supplier: nameTrimmed,
           invoiceRef: assignedBillNumber,
           status: 'active',
-          description: notes.trim() 
-            ? `${notes.trim()} (سند صرف: ${assignedBillNumber})` 
-            : `${effectiveAssetName} - تم شراؤه بواسطة: ${paidBy === 'amjad' ? 'أمجد' : paidBy === 'nour' ? 'نور' : 'الشركة'}`,
-          notes: `تم إدراجه تلقائياً في قائمة الأصول من سند المصروف ${assignedBillNumber} - الدافع: ${paidBy === 'amjad' ? 'أمجد' : paidBy === 'nour' ? 'نور' : 'خزينة ABC'}`
+          paidBy,
+          paymentMethod,
+          description: notes.trim() || effectiveAssetName,
+          notes: `تم تسجيله كأصل ثابت من نموذج المشتريات - الدافع: ${paidBy === 'amjad' ? 'أمجد' : paidBy === 'nour' ? 'نور' : 'خزينة ABC'}`
+        });
+      } else {
+        addExpense({
+          billNumber: assignedBillNumber,
+          vendorId: finalVendorId,
+          vendorName: nameTrimmed,
+          accountId: finalAccountId,
+          date,
+          amount: finalAmount,
+          taxAmount: parseFloat(taxAmount) || 0,
+          currency: expenseCurrency,
+          currencySymbol: expCurrSym,
+          exchangeRate: finalRate,
+          equivalentAmount: finalEquivalent,
+          paymentMethod,
+          paidBy,
+          status,
+          notes
         });
       }
     }

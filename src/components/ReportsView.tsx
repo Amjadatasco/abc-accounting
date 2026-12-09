@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useAccounting } from '../context/AccountingContext';
-import type { Account } from '../types/accounting';
+import type { Account, Currency } from '../types/accounting';
 
 export const ReportsView: React.FC = () => {
-  const { accounts, journalEntries, companySettings, metrics } = useAccounting();
-  const curr = companySettings.currencySymbol || '$';
+  const { accounts, journalEntries, companySettings, getAccountBalance } = useAccounting();
 
-  const [activeReport, setActiveReport] = useState<'income' | 'balance' | 'trial'>('income');
+  const [reportCurrency, setReportCurrency] = useState<Currency>('USD');
+  const curr = reportCurrency === 'SYP' ? 'ل.س' : '$';
+
+  const [activeReport, setActiveReport] = useState<'income' | 'balance' | 'trial' | 'ledger'>('income');
+  const [showTrialDetails, setShowTrialDetails] = useState(false);
+  const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string>(() => accounts.find(a => a.code === '1110')?.id || accounts[0]?.id || '');
 
   // Date Range Filter States
   const [filterPeriod, setFilterPeriod] = useState<'month' | 'quarter' | 'year' | 'all' | 'custom'>('year');
@@ -37,30 +41,15 @@ export const ReportsView: React.FC = () => {
     }
   };
 
-  // Compute Account Balance within Date Range strictly from journalEntries
-  const getAccountPeriodBalance = (acc: Account): number => {
+  // Compute Account Balance within Date Range strictly from journalEntries (per selected currency)
+  const getAccountPeriodBalance = (acc: Account, includeChildren = false): number => {
     const isBalanceSheetAccount = acc.category === 'asset' || acc.category === 'liability' || acc.category === 'equity';
-    let movement = 0;
-
-    journalEntries.forEach(entry => {
-      const inRange = isBalanceSheetAccount
-        ? (!endDate || entry.date <= endDate)
-        : ((!startDate || entry.date >= startDate) && (!endDate || entry.date <= endDate));
-
-      if (inRange) {
-        entry.lines.forEach(line => {
-          if (line.accountId === acc.id) {
-            if (acc.type === 'debit') {
-              movement += (Number(line.debit) || 0) - (Number(line.credit) || 0);
-            } else {
-              movement += (Number(line.credit) || 0) - (Number(line.debit) || 0);
-            }
-          }
-        });
-      }
+    return getAccountBalance(acc.id, {
+      currency: reportCurrency,
+      from: isBalanceSheetAccount ? undefined : startDate,
+      to: endDate,
+      includeChildren,
     });
-
-    return movement;
   };
 
   // Income Statement Accounts
@@ -77,38 +66,108 @@ export const ReportsView: React.FC = () => {
   const totalPeriodExpense = expenseAccounts.reduce((s, a) => s + a.periodBalance, 0);
   const periodNetProfit = totalPeriodRevenue - totalPeriodExpense;
 
-  // Balance Sheet Accounts (grouped clearly while preserving 100% of accounts)
-  const assetAccounts = accounts.filter(a => a.category === 'asset').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
+  // Balance Sheet Accounts (hide hiddenInUI partner sub-accounts and aggregate into parents 2140 / 3100 / 3300)
+  const hasHiddenChildren = (accId: string) => accounts.some(c => c.parentId === accId && c.hiddenInUI);
+  const visibleBsAccounts = (cat: 'asset' | 'liability' | 'equity') =>
+    accounts
+      .filter(a => a.category === cat && !a.hiddenInUI)
+      .map(a => ({
+        ...a,
+        periodBalance: getAccountPeriodBalance(a, hasHiddenChildren(a.id)),
+      }));
+
+  const assetAccounts = visibleBsAccounts('asset');
   const currentAssetAccounts = assetAccounts.filter(a => a.code.startsWith('11'));
   const fixedAssetAccounts = assetAccounts.filter(a => a.code.startsWith('12'));
   const otherAssetAccounts = assetAccounts.filter(a => !a.code.startsWith('11') && !a.code.startsWith('12'));
   const totalCurrentAssets = currentAssetAccounts.reduce((s, a) => s + a.periodBalance, 0);
-  const totalFixedAssets = fixedAssetAccounts.reduce((s, a) => s + a.periodBalance, 0);
+  // Note: 1290 is a contra-asset (credit type), so subtract its positive credit balance from fixed assets
+  const totalFixedAssets = fixedAssetAccounts.reduce(
+    (s, a) => s + (a.type === 'credit' ? -a.periodBalance : a.periodBalance),
+    0
+  );
+  const bsTotalAssets = Math.round(
+    assetAccounts.reduce((s, a) => s + (a.type === 'credit' ? -a.periodBalance : a.periodBalance), 0) * 100
+  ) / 100;
 
-  const liabilityAccounts = accounts.filter(a => a.category === 'liability').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
-  const equityAccounts = accounts.filter(a => a.category === 'equity').map(a => ({ ...a, periodBalance: getAccountPeriodBalance(a) }));
+  const liabilityAccounts = visibleBsAccounts('liability');
+  const bsTotalLiabilities = Math.round(
+    liabilityAccounts.reduce((s, a) => s + (a.type === 'debit' ? -a.periodBalance : a.periodBalance), 0) * 100
+  ) / 100;
+
+  const equityAccounts = visibleBsAccounts('equity');
   const capitalAccounts = equityAccounts.filter(a => a.code.startsWith('31'));
   const otherEquityAccounts = equityAccounts.filter(a => !a.code.startsWith('31'));
   const totalCapitalOnly = capitalAccounts.reduce((s, a) => s + a.periodBalance, 0);
+  // Cumulative unclosed net profit up to endDate
+  const cumulativeNetProfit = useMemo(() => {
+    const rev = accounts.filter(a => a.category === 'revenue').reduce((s, a) => s + getAccountBalance(a.id, { currency: reportCurrency, to: endDate }), 0);
+    const exp = accounts.filter(a => a.category === 'expense').reduce((s, a) => s + getAccountBalance(a.id, { currency: reportCurrency, to: endDate }), 0);
+    return Math.round((rev - exp) * 100) / 100;
+  }, [accounts, getAccountBalance, reportCurrency, endDate]);
+  const bsTotalEquity = Math.round(
+    (equityAccounts.reduce((s, a) => s + (a.type === 'debit' ? -a.periodBalance : a.periodBalance), 0) + cumulativeNetProfit) * 100
+  ) / 100;
 
-  // Trial Balance calculation
-  const trialBalanceRows = accounts.map(a => {
-    const bal = getAccountPeriodBalance(a);
-    let debit = 0;
-    let credit = 0;
-    if (a.type === 'debit') {
-      if (bal >= 0) debit = bal;
-      else credit = Math.abs(bal);
-    } else {
-      if (bal >= 0) credit = bal;
-      else debit = Math.abs(bal);
-    }
-    return { ...a, debit, credit };
-  });
+  // Trial Balance calculation (aggregated parents by default, or all leaf accounts if showTrialDetails)
+  const trialBalanceRows = accounts
+    .filter(a => showTrialDetails || !a.hiddenInUI)
+    .map(a => {
+      const bal = getAccountBalance(a.id, {
+        currency: reportCurrency,
+        to: endDate,
+        includeChildren: !showTrialDetails && hasHiddenChildren(a.id),
+      });
+      let debit = 0;
+      let credit = 0;
+      if (a.type === 'debit') {
+        if (bal >= 0) debit = bal;
+        else credit = Math.abs(bal);
+      } else {
+        if (bal >= 0) credit = bal;
+        else debit = Math.abs(bal);
+      }
+      return { ...a, debit, credit };
+    });
 
   const totalTrialDebit = trialBalanceRows.reduce((s, r) => s + r.debit, 0);
   const totalTrialCredit = trialBalanceRows.reduce((s, r) => s + r.credit, 0);
-  const trialBalanced = Math.abs(totalTrialDebit - totalTrialCredit) < 1;
+  const trialBalanced = Math.abs(totalTrialDebit - totalTrialCredit) < 0.01;
+
+  // General Ledger rows for selected account
+  const selectedLedgerAccount = accounts.find(a => a.id === selectedLedgerAccountId);
+  const ledgerRows = useMemo(() => {
+    if (!selectedLedgerAccount) return [];
+    const childIds = new Set(
+      accounts.filter(a => a.parentId === selectedLedgerAccount.id).map(a => a.id)
+    );
+    const rows: Array<{ id: string; date: string; entryNumber: string; description: string; debit: number; credit: number; runningBalance: number }> = [];
+    const sorted = [...journalEntries]
+      .filter(e => (e.currency || 'USD') === reportCurrency)
+      .filter(e => (!startDate || e.date >= startDate) && (!endDate || e.date <= endDate))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+
+    let running = 0;
+    sorted.forEach(entry => {
+      entry.lines.forEach((line, idx) => {
+        if (line.accountId === selectedLedgerAccount.id || childIds.has(line.accountId)) {
+          const debit = Number(line.debit) || 0;
+          const credit = Number(line.credit) || 0;
+          running += selectedLedgerAccount.type === 'debit' ? (debit - credit) : (credit - debit);
+          rows.push({
+            id: `${entry.id}_${idx}`,
+            date: entry.date,
+            entryNumber: entry.entryNumber,
+            description: line.description || entry.notes,
+            debit,
+            credit,
+            runningBalance: Math.round(running * 100) / 100,
+          });
+        }
+      });
+    });
+    return rows;
+  }, [selectedLedgerAccount, accounts, journalEntries, reportCurrency, startDate, endDate]);
 
   const handlePrint = () => {
     window.print();
@@ -189,27 +248,41 @@ export const ReportsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Report Selection Tabs */}
+      {/* Report Selection Tabs + Currency Switcher */}
       <div className="table-card no-print" style={{ padding: '0.75rem 1.5rem', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button
-            onClick={() => setActiveReport('income')}
-            className={`btn btn-sm ${activeReport === 'income' ? 'btn-primary' : 'btn-outline'}`}
-          >
-            📊 قائمة الدخل (الأرباح والخسائر P&L)
-          </button>
-          <button
-            onClick={() => setActiveReport('balance')}
-            className={`btn btn-sm ${activeReport === 'balance' ? 'btn-primary' : 'btn-outline'}`}
-          >
-            ⚖️ الميزانية العمومية (Balance Sheet)
-          </button>
-          <button
-            onClick={() => setActiveReport('trial')}
-            className={`btn btn-sm ${activeReport === 'trial' ? 'btn-primary' : 'btn-outline'}`}
-          >
-            📑 ميزان المراجعة بالأرصدة (Trial Balance)
-          </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => setActiveReport('income')}
+              className={`btn btn-sm ${activeReport === 'income' ? 'btn-primary' : 'btn-outline'}`}
+            >
+              📊 قائمة الدخل (P&L)
+            </button>
+            <button
+              onClick={() => setActiveReport('balance')}
+              className={`btn btn-sm ${activeReport === 'balance' ? 'btn-primary' : 'btn-outline'}`}
+            >
+              ⚖️ الميزانية العمومية
+            </button>
+            <button
+              onClick={() => setActiveReport('trial')}
+              className={`btn btn-sm ${activeReport === 'trial' ? 'btn-primary' : 'btn-outline'}`}
+            >
+              📑 ميزان المراجعة
+            </button>
+            <button
+              onClick={() => setActiveReport('ledger')}
+              className={`btn btn-sm ${activeReport === 'ledger' ? 'btn-primary' : 'btn-outline'}`}
+            >
+              📒 دفتر الأستاذ
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>العملة:</span>
+            <button className={`btn btn-sm ${reportCurrency === 'USD' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setReportCurrency('USD')}>💵 $</button>
+            <button className={`btn btn-sm ${reportCurrency === 'SYP' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setReportCurrency('SYP')}>🇸🇾 ل.س</button>
+          </div>
         </div>
       </div>
 
@@ -375,7 +448,7 @@ export const ReportsView: React.FC = () => {
                   <tr style={{ backgroundColor: '#eff6ff', fontWeight: 800 }}>
                     <td colSpan={2}>إجمالي الأصول:</td>
                     <td style={{ textAlign: 'left', color: 'var(--primary-color)', fontSize: '1.15rem' }}>
-                      {curr} {metrics.totalAssets.toLocaleString()}
+                      {curr} {bsTotalAssets.toLocaleString()}
                     </td>
                   </tr>
                 </tbody>
@@ -399,7 +472,7 @@ export const ReportsView: React.FC = () => {
                   <tr style={{ backgroundColor: '#f0fdfa', fontWeight: 800 }}>
                     <td colSpan={2}>إجمالي الخصوم:</td>
                     <td style={{ textAlign: 'left', color: '#0f766e' }}>
-                      {curr} {metrics.totalLiabilities.toLocaleString()}
+                      {curr} {bsTotalLiabilities.toLocaleString()}
                     </td>
                   </tr>
                 </tbody>
@@ -445,13 +518,13 @@ export const ReportsView: React.FC = () => {
                     <td style={{ color: 'var(--text-muted)' }}>-</td>
                     <td style={{ fontWeight: 600 }}>أرباح الفترة الحالية</td>
                     <td style={{ textAlign: 'left', fontWeight: 700, color: 'var(--success-color)' }}>
-                      {curr} {metrics.netProfit.toLocaleString()}
+                      {curr} {cumulativeNetProfit.toLocaleString()}
                     </td>
                   </tr>
                   <tr style={{ backgroundColor: '#ecfdf5', fontWeight: 800 }}>
                     <td colSpan={2}>إجمالي حقوق الملكية ورأس المال:</td>
                     <td style={{ textAlign: 'left', color: 'var(--success-color)' }}>
-                      {curr} {metrics.totalEquity.toLocaleString()}
+                      {curr} {bsTotalEquity.toLocaleString()}
                     </td>
                   </tr>
                 </tbody>
@@ -459,19 +532,19 @@ export const ReportsView: React.FC = () => {
 
               <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', backgroundColor: '#f1f5f9', borderRadius: '6px', display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1.1rem' }}>
                 <span>مجموع الخصوم وحقوق الملكية:</span>
-                <span style={{ color: 'var(--text-dark)' }}>{curr} {(metrics.totalLiabilities + metrics.totalEquity).toLocaleString()}</span>
+                <span style={{ color: 'var(--text-dark)' }}>{curr} {(bsTotalLiabilities + bsTotalEquity).toLocaleString()}</span>
               </div>
             </div>
           </div>
 
           <div style={{ marginTop: '2rem', textAlign: 'center' }}>
             {(() => {
-              const balanceDiff = metrics.totalAssets - (metrics.totalLiabilities + metrics.totalEquity);
+              const balanceDiff = bsTotalAssets - (bsTotalLiabilities + bsTotalEquity);
               const isBalanced = Math.abs(balanceDiff) < 0.01;
               return (
                 <span className={`badge ${isBalanced ? 'badge-green' : 'badge-red'}`} style={{ fontSize: '0.9rem', padding: '0.5rem 1.5rem' }}>
                   {isBalanced
-                    ? `✓ الميزانية متوازنة: الأصول (${metrics.totalAssets.toLocaleString()}) = الخصوم وحقوق الملكية (${(metrics.totalLiabilities + metrics.totalEquity).toLocaleString()})`
+                    ? `✓ الميزانية متوازنة: الأصول (${bsTotalAssets.toLocaleString()}) = الخصوم وحقوق الملكية (${(bsTotalLiabilities + bsTotalEquity).toLocaleString()})`
                     : `⚠ الميزانية غير متوازنة — الفرق: ${curr} ${Math.abs(balanceDiff).toLocaleString()}`}
                 </span>
               );
@@ -483,12 +556,16 @@ export const ReportsView: React.FC = () => {
       {/* REPORT 3: TRIAL BALANCE */}
       {activeReport === 'trial' && (
         <div className="table-card printable-report" style={{ padding: '2rem' }}>
-          <div style={{ textAlign: 'center', marginBottom: '2rem', borderBottom: '2px solid var(--border-color)', paddingBottom: '1.5rem' }}>
+          <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid var(--border-color)', paddingBottom: '1.25rem' }}>
             <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>{companySettings.companyName}</h2>
             <h3 style={{ fontSize: '1.2rem', color: 'var(--primary-color)', margin: '0.35rem 0' }}>ميزان المراجعة بالأرصدة (Trial Balance)</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
               حركة وأرصدة الحسابات حتى تاريخ: <strong>{endDate}</strong> - (القيم بـ {curr})
             </p>
+            <label className="no-print" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', marginTop: '0.5rem' }}>
+              <input type="checkbox" checked={showTrialDetails} onChange={e => setShowTrialDetails(e.target.checked)} />
+              إظهار تفاصيل الشركاء
+            </label>
           </div>
 
           <div className="table-responsive">
@@ -531,6 +608,70 @@ export const ReportsView: React.FC = () => {
             <span className={`badge ${trialBalanced ? 'badge-green' : 'badge-red'}`} style={{ fontSize: '0.9rem', padding: '0.5rem 1.5rem' }}>
               {trialBalanced ? '✓ ميزان المراجعة متطابق ومتوازن بنسبة 100%' : '⚠ يوجد عدم توازن في ميزان المراجعة'}
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* REPORT 4: GENERAL LEDGER */}
+      {activeReport === 'ledger' && (
+        <div className="table-card printable-report" style={{ padding: '2rem' }}>
+          <div className="no-print" style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <label style={{ fontWeight: 800 }}>اختر الحساب لعرض دفتر الأستاذ:</label>
+            <select
+              className="form-select"
+              style={{ maxWidth: '380px' }}
+              value={selectedLedgerAccountId}
+              onChange={e => setSelectedLedgerAccountId(e.target.value)}
+            >
+              {accounts.map(a => (
+                <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid var(--border-color)', paddingBottom: '1rem' }}>
+            <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>{companySettings.companyName}</h2>
+            <h3 style={{ fontSize: '1.15rem', color: 'var(--primary-color)', margin: '0.3rem 0' }}>
+              دفتر الأستاذ: {selectedLedgerAccount ? `${selectedLedgerAccount.code} — ${selectedLedgerAccount.name}` : ''}
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              الفترة من {startDate} إلى {endDate} ({curr})
+            </p>
+          </div>
+
+          <div className="table-responsive">
+            <table>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9' }}>
+                  <th>التاريخ</th>
+                  <th>رقم القيد</th>
+                  <th>البيان</th>
+                  <th style={{ textAlign: 'left' }}>مدين</th>
+                  <th style={{ textAlign: 'left' }}>دائن</th>
+                  <th style={{ textAlign: 'left' }}>الرصيد التراكمي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ledgerRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                      لا توجد حركات لهذا الحساب في الفترة والعملة المحددة.
+                    </td>
+                  </tr>
+                ) : (
+                  ledgerRows.map(r => (
+                    <tr key={r.id}>
+                      <td>{r.date}</td>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.entryNumber}</td>
+                      <td>{r.description}</td>
+                      <td style={{ textAlign: 'left' }}>{r.debit > 0 ? `${curr} ${r.debit.toLocaleString()}` : '-'}</td>
+                      <td style={{ textAlign: 'left' }}>{r.credit > 0 ? `${curr} ${r.credit.toLocaleString()}` : '-'}</td>
+                      <td style={{ textAlign: 'left', fontWeight: 800 }}>{curr} {r.runningBalance.toLocaleString()}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

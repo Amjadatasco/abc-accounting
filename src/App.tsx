@@ -17,11 +17,12 @@ import { SettingsView } from './components/SettingsView';
 import { BackupModal } from './components/BackupModal';
 import { InstallDesktopModal } from './components/InstallDesktopModal';
 import { TasksView } from './components/TasksView';
+import { PartnersView } from './components/PartnersView';
 import { saveLiveSyncFileToComputer } from './utils/localSyncFile';
 import type { ProductionSource } from './types/accounting';
 
 const MainApp = () => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'sales' | 'quotations' | 'external' | 'products' | 'assets' | 'invoices' | 'expenses' | 'contacts' | 'journal' | 'accounts' | 'reports' | 'settings'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'sales' | 'quotations' | 'external' | 'products' | 'assets' | 'invoices' | 'expenses' | 'partners' | 'contacts' | 'journal' | 'accounts' | 'reports' | 'settings'>('dashboard');
   const [salesInitialSource, setSalesInitialSource] = useState<ProductionSource | undefined>(undefined);
   const [salesModalTrigger, setSalesModalTrigger] = useState(0);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
@@ -98,7 +99,7 @@ const MainApp = () => {
   const effectiveLogo = (companySettings.logoUrl && !companySettings.logoUrl.startsWith('/abc_logo') && companySettings.logoUrl !== '/abc_logo.jpg') 
     ? companySettings.logoUrl 
     : DEFAULT_LOGO;
-  const unpaidCount = invoices.filter(i => i.status !== 'paid').length;
+  const unpaidCount = invoices.filter(i => i.status !== 'paid' && i.status !== 'cancelled').length;
   const activeTasksCount = tasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled').length;
 
   const navItems = [
@@ -111,6 +112,7 @@ const MainApp = () => {
     { id: 'assets', label: 'الأصول والماكينات', icon: '⚙️' },
     { id: 'invoices', label: 'فواتير المبيعات', icon: '🧾', badge: unpaidCount > 0 ? unpaidCount : undefined, badgeColor: 'badge-orange' },
     { id: 'expenses', label: 'المصروفات والمشتريات', icon: '💳' },
+    { id: 'partners', label: 'حساب الشركاء', icon: '🤝' },
     { id: 'contacts', label: 'العملاء والموردون', icon: '👥' },
     { id: 'journal', label: 'قيود اليومية', icon: '📑', badge: journalEntries.length },
     { id: 'accounts', label: 'دليل الحسابات', icon: '🌳' },
@@ -547,6 +549,8 @@ const MainApp = () => {
         )}
 
         {activeTab === 'expenses' && <ExpensesView />}
+
+        {activeTab === 'partners' && <PartnersView />}
 
         {activeTab === 'contacts' && <ContactsView />}
 

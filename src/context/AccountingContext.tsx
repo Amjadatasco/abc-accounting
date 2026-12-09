@@ -8,6 +8,7 @@ import type {
   ExpenseBill, 
   Contact, 
   CompanySettings,
+  PartnerConfig,
   Currency,
   Product,
   Asset,
@@ -70,15 +71,22 @@ interface AccountingContextType {
   addAccount: (account: Omit<Account, 'id'> & { id?: string }) => Account;
   deleteAccount: (id: string) => boolean;
   addJournalEntry: (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => { success: boolean; error?: string };
+  reverseJournalEntry: (id: string, reason?: string) => { success: boolean; error?: string };
+  resolveFundingAccount: (params: {
+    payer: ExpensePayer;
+    debitAccount: Account;
+    paymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
+    isPaid?: boolean;
+  }) => { account: Account; partnerId?: 'amjad' | 'nour' };
   addInvoice: (invoice: Omit<Invoice, 'id' | 'createdAt'>) => void;
   updateInvoice: (invoice: Invoice) => void;
-  markInvoicePaid: (id: string, accountId?: string) => void;
+  markInvoicePaid: (id: string, accountId?: string, amount?: number, paymentDate?: string) => void;
   deleteInvoice: (id: string) => void;
   addExpense: (expense: Omit<ExpenseBill, 'id' | 'createdAt'>) => void;
   updateExpense: (expense: ExpenseBill) => void;
   deleteExpense: (id: string) => void;
   updateJournalEntry: (entry: JournalEntry) => { success: boolean; error?: string };
-  deleteJournalEntry: (id: string) => void;
+  deleteJournalEntry: (id: string, reason?: string) => void;
   addContact: (contact: Omit<Contact, 'id' | 'createdAt'>) => void;
   updateContact: (contact: Contact) => void;
   deleteContact: (id: string) => void;
@@ -86,11 +94,18 @@ interface AccountingContextType {
   addBatchProducts: (products: Omit<Product, 'id' | 'createdAt'>[]) => void;
   updateProduct: (product: Product) => void;
   updateProductPayer: (productId: string, paidBy: ExpensePayer) => void;
-  deleteProduct: (id: string) => void;
-  adjustProductStock: (productId: string, deltaQuantity: number, reason?: string) => void;
+  deleteProduct: (id: string) => { success: boolean; error?: string };
+  adjustProductStock: (productId: string, deltaQuantity: number, reason?: string, postEntry?: boolean) => void;
   addAsset: (asset: Omit<Asset, 'id' | 'createdAt'>) => void;
   updateAsset: (asset: Asset) => void;
-  deleteAsset: (id: string) => void;
+  deleteAsset: (id: string) => { success: boolean; error?: string };
+  runMonthlyDepreciation: (monthStr?: string) => { count: number; message: string };
+  depositPartnerCapital: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; depositAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
+  repayPartnerDebt: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; fundingAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
+  recordPartnerDrawing: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; fundingAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
+  convertPartnerDebtToCapital: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; date: string; notes?: string }) => { success: boolean; error?: string };
+  distributeProfits: (params: { currency: Currency; from?: string; to?: string; date: string; notes?: string }) => { success: boolean; error?: string };
+  closeFiscalYear: (params: { year: string; currency: Currency; date: string }) => { success: boolean; error?: string };
   addQuotation: (quotation: Omit<Quotation, 'id' | 'createdAt'>) => Quotation;
   updateQuotation: (quotation: Quotation) => void;
   deleteQuotation: (id: string) => void;
@@ -139,14 +154,30 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (!saved) return initialAccounts;
     try {
       const parsed: Account[] = JSON.parse(saved);
-      const existingCodes = new Set(parsed.map(a => a.code));
+      const sysByCode = new Map(initialAccounts.map(a => [a.code, a]));
+      let changed = false;
+      const updatedExisting = parsed.map(acc => {
+        const sys = sysByCode.get(acc.code);
+        if (sys && (acc.partnerId !== sys.partnerId || acc.hiddenInUI !== sys.hiddenInUI || acc.isSystem !== sys.isSystem || acc.parentId !== sys.parentId)) {
+          changed = true;
+          return {
+            ...acc,
+            partnerId: sys.partnerId,
+            hiddenInUI: sys.hiddenInUI,
+            isSystem: sys.isSystem ?? acc.isSystem,
+            parentId: sys.parentId ?? acc.parentId,
+          };
+        }
+        return acc;
+      });
+      const existingCodes = new Set(updatedExisting.map(a => a.code));
       const missing = initialAccounts.filter(a => !existingCodes.has(a.code));
-      if (missing.length > 0) {
-        const merged = [...parsed, ...missing].sort((a, b) => a.code.localeCompare(b.code));
+      if (missing.length > 0 || changed) {
+        const merged = [...updatedExisting, ...missing].sort((a, b) => a.code.localeCompare(b.code));
         localStorage.setItem(`${STORAGE_KEY}_accounts`, JSON.stringify(merged));
         return merged;
       }
-      return parsed;
+      return updatedExisting;
     } catch {
       return initialAccounts;
     }
@@ -358,6 +389,10 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     if (!sanitized.logoUrl || sanitized.logoUrl === '/abc_logo.jpg' || sanitized.logoUrl.startsWith('/')) {
       sanitized.logoUrl = DEFAULT_LOGO;
+    }
+
+    if (!Array.isArray(sanitized.partners) || sanitized.partners.length === 0) {
+      sanitized.partners = initialCompanySettings.partners;
     }
 
     return sanitized as CompanySettings;
@@ -1109,13 +1144,115 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return { success: true };
   };
 
-  // Product Actions
+  // Phase 2.4: Central funding account resolver based on payer & debit account
+  const resolveFundingAccount = (params: {
+    payer: ExpensePayer;
+    debitAccount: Account;
+    paymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
+    isPaid?: boolean;
+  }): { account: Account; partnerId?: 'amjad' | 'nour' } => {
+    const partnersList: PartnerConfig[] = companySettings.partners || initialCompanySettings.partners || [];
+    const { payer, debitAccount, paymentMethod = 'cash', isPaid = true } = params;
+
+    if (payer === 'amjad' || payer === 'nour') {
+      const partner = partnersList.find(p => p.id === payer);
+      const isFixedAsset = debitAccount.code.startsWith('12');
+      const targetCode = isFixedAsset
+        ? (partner?.capitalAccountCode || (payer === 'amjad' ? '3110' : '3120'))
+        : (partner?.payableAccountCode || (payer === 'amjad' ? '2141' : '2142'));
+      const partnerAcc = accounts.find(a => a.code === targetCode) || accounts.find(a => a.code === '2110') || accounts[0];
+      return { account: partnerAcc, partnerId: payer };
+    }
+
+    // Company funds ('abc')
+    if (!isPaid || paymentMethod === 'credit') {
+      const apAcc = accounts.find(a => a.code === '2110') || accounts[0];
+      return { account: apAcc };
+    }
+    if (paymentMethod === 'sham_cash') {
+      const scAcc = accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110') || accounts[0];
+      return { account: scAcc };
+    }
+    if (paymentMethod === 'bank') {
+      const bankAcc = accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110') || accounts[0];
+      return { account: bankAcc };
+    }
+    const cashAcc = accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120') || accounts[0];
+    return { account: cashAcc };
+  };
+
+  // Phase 5.1: Reversal entry (never hard-delete posted journal entries)
+  const reverseJournalEntry = (id: string, reason = 'عكس قيد محاسبي'): { success: boolean; error?: string } => {
+    const orig = journalEntries.find(j => j.id === id);
+    if (!orig) return { success: false, error: 'القيد غير موجود' };
+    if (orig.status === 'reversed') return { success: false, error: 'تم عكس هذا القيد مسبقاً' };
+
+    const reversedLines: JournalLine[] = orig.lines.map(l => ({
+      ...l,
+      debit: Number(l.credit) || 0,
+      credit: Number(l.debit) || 0,
+      description: `عكس: ${l.description}`,
+    }));
+
+    const today = new Date().toISOString().split('T')[0];
+    const res = addJournalEntry({
+      entryNumber: `REV-${orig.entryNumber}`,
+      date: today,
+      reference: orig.reference,
+      notes: `عكس قيد (${orig.entryNumber}) — السبب: ${reason}`,
+      currency: orig.currency || 'USD',
+      currencySymbol: orig.currencySymbol || '$',
+      lines: reversedLines,
+      sourceType: 'reversal',
+      sourceId: orig.sourceId,
+      reversalOf: orig.id,
+      status: 'posted',
+      exchangeRate: orig.exchangeRate || globalExchangeRate,
+    });
+
+    if (!res.success) return res;
+
+    const updatedOrig: JournalEntry = { ...orig, status: 'reversed' };
+    setJournalEntries(prev => prev.map(j => j.id === id ? updatedOrig : j));
+    syncRowToCloud('accounting_journal', {
+      id: updatedOrig.id,
+      entry_number: updatedOrig.entryNumber,
+      date: updatedOrig.date,
+      description: updatedOrig.notes || updatedOrig.entryNumber,
+      currency: updatedOrig.currency || 'USD',
+      currency_symbol: updatedOrig.currencySymbol || '$',
+      total_amount: updatedOrig.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0),
+      data: updatedOrig,
+      updated_at: new Date().toISOString(),
+    });
+
+    return { success: true };
+  };
+
+  const reverseEntriesBySource = (
+    sourceId: string,
+    legacyRefs: string[] = [],
+    reason = 'تعديل أو إلغاء العملية'
+  ) => {
+    const matching = journalEntries.filter(j => {
+      if (j.status === 'reversed' || j.sourceType === 'reversal') return false;
+      if (j.sourceId && j.sourceId === sourceId) return true;
+      if (legacyRefs.length > 0 && (legacyRefs.includes(j.entryNumber) || (j.reference && legacyRefs.includes(j.reference)))) return true;
+      return false;
+    });
+    matching.forEach(j => reverseJournalEntry(j.id, reason));
+  };
+
+  // Product Actions (Phase 3: Inventory & COGS)
   const addProduct = (prodData: Omit<Product, 'id' | 'createdAt'>) => {
-    const id = `prd_${Date.now()}`;
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `prd_${crypto.randomUUID()}`
+      : `prd_${Date.now()}`;
+    const today = new Date().toISOString().split('T')[0];
     const newProduct: Product = {
       ...prodData,
       id,
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: today,
       updatedAt: new Date().toISOString()
     };
     setProducts(prev => {
@@ -1123,15 +1260,58 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       syncProductsToCloud(updated);
       return updated;
     });
+
+    const totalVal = Math.round(((Number(newProduct.costPrice) || 0) * (Number(newProduct.quantity) || 0) + (Number(newProduct.shippingCost) || 0)) * 100) / 100;
+    const invAcc = accounts.find(a => a.code === '1140');
+    if (totalVal > 0 && invAcc) {
+      const { account: creditAcc, partnerId } = resolveFundingAccount({
+        payer: newProduct.paidBy || 'abc',
+        debitAccount: invAcc,
+        paymentMethod: 'cash',
+        isPaid: true,
+      });
+      const curr: Currency = newProduct.currency || 'USD';
+      const sym = newProduct.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+      addJournalEntry({
+        entryNumber: `JE-PRD-${Date.now().toString().slice(-6)}`,
+        date: today,
+        reference: newProduct.code || newProduct.name,
+        notes: `شراء بضاعة للمخزن: ${newProduct.name} (${newProduct.quantity} ${newProduct.unit || 'قطعة'})`,
+        currency: curr,
+        currencySymbol: sym,
+        sourceType: 'product_purchase',
+        sourceId: id,
+        lines: [
+          {
+            accountId: invAcc.id,
+            accountCode: invAcc.code,
+            accountName: invAcc.name,
+            description: `دخول مخزون: ${newProduct.name}`,
+            debit: totalVal,
+            credit: 0,
+          },
+          {
+            accountId: creditAcc.id,
+            accountCode: creditAcc.code,
+            accountName: creditAcc.name,
+            description: `تمويل شراء بضاعة: ${newProduct.name}`,
+            debit: 0,
+            credit: totalVal,
+            partnerId,
+          },
+        ],
+      });
+    }
   };
 
   const addBatchProducts = (newProds: Omit<Product, 'id' | 'createdAt'>[]) => {
     if (!newProds.length) return;
-    const now = Date.now();
     const today = new Date().toISOString().split('T')[0];
     const createdProds: Product[] = newProds.map((p, idx) => ({
       ...p,
-      id: `prd_${now}_${idx}`,
+      id: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `prd_${crypto.randomUUID()}`
+        : `prd_${Date.now()}_${idx}`,
       createdAt: today,
       updatedAt: new Date().toISOString()
     }));
@@ -1140,14 +1320,111 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       syncProductsToCloud(updated);
       return updated;
     });
+
+    const invAcc = accounts.find(a => a.code === '1140');
+    if (invAcc) {
+      createdProds.forEach((prod, idx) => {
+        const totalVal = Math.round(((Number(prod.costPrice) || 0) * (Number(prod.quantity) || 0) + (Number(prod.shippingCost) || 0)) * 100) / 100;
+        if (totalVal <= 0) return;
+        const { account: creditAcc, partnerId } = resolveFundingAccount({
+          payer: prod.paidBy || 'abc',
+          debitAccount: invAcc,
+          paymentMethod: 'cash',
+          isPaid: true,
+        });
+        const curr: Currency = prod.currency || 'USD';
+        const sym = prod.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+        addJournalEntry({
+          entryNumber: `JE-PRD-${Date.now().toString().slice(-5)}${idx}`,
+          date: today,
+          reference: prod.purchaseInvoiceRef || prod.code || prod.name,
+          notes: `شراء بضاعة (فاتورة مجمعة): ${prod.name}`,
+          currency: curr,
+          currencySymbol: sym,
+          sourceType: 'product_purchase',
+          sourceId: prod.id,
+          lines: [
+            {
+              accountId: invAcc.id,
+              accountCode: invAcc.code,
+              accountName: invAcc.name,
+              description: `دخول مخزون: ${prod.name}`,
+              debit: totalVal,
+              credit: 0,
+            },
+            {
+              accountId: creditAcc.id,
+              accountCode: creditAcc.code,
+              accountName: creditAcc.name,
+              description: `تمويل شراء بضاعة: ${prod.name}`,
+              debit: 0,
+              credit: totalVal,
+              partnerId,
+            },
+          ],
+        });
+      });
+    }
   };
 
   const updateProduct = (updatedProduct: Product) => {
+    const oldProd = products.find(p => p.id === updatedProduct.id);
     setProducts(prev => {
       const updated = prev.map(p => p.id === updatedProduct.id ? { ...updatedProduct, updatedAt: new Date().toISOString() } : p);
       syncProductsToCloud(updated);
       return updated;
     });
+
+    if (oldProd) {
+      const oldVal = (Number(oldProd.costPrice) || 0) * (Number(oldProd.quantity) || 0);
+      const newVal = (Number(updatedProduct.costPrice) || 0) * (Number(updatedProduct.quantity) || 0);
+      const diff = Math.round((newVal - oldVal) * 100) / 100;
+      const invAcc = accounts.find(a => a.code === '1140');
+      const cogsAcc = accounts.find(a => a.code === '5050') || accounts.find(a => a.code === '5140');
+      if (Math.abs(diff) > 0.01 && invAcc) {
+        const curr: Currency = updatedProduct.currency || 'USD';
+        const sym = updatedProduct.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+        const today = new Date().toISOString().split('T')[0];
+        if (diff > 0) {
+          const { account: creditAcc, partnerId } = resolveFundingAccount({
+            payer: updatedProduct.paidBy || 'abc',
+            debitAccount: invAcc,
+            paymentMethod: 'cash',
+            isPaid: true,
+          });
+          addJournalEntry({
+            entryNumber: `JE-PRD-ADJ-${Date.now().toString().slice(-5)}`,
+            date: today,
+            reference: updatedProduct.code || updatedProduct.name,
+            notes: `تعديل زيادة قيمة مخزون: ${updatedProduct.name}`,
+            currency: curr,
+            currencySymbol: sym,
+            sourceType: 'product_purchase',
+            sourceId: updatedProduct.id,
+            lines: [
+              { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `زيادة مخزون: ${updatedProduct.name}`, debit: diff, credit: 0 },
+              { accountId: creditAcc.id, accountCode: creditAcc.code, accountName: creditAcc.name, description: `تعديل تمويل بضاعة: ${updatedProduct.name}`, debit: 0, credit: diff, partnerId },
+            ],
+          });
+        } else if (cogsAcc) {
+          const absDiff = Math.abs(diff);
+          addJournalEntry({
+            entryNumber: `JE-PRD-ADJ-${Date.now().toString().slice(-5)}`,
+            date: today,
+            reference: updatedProduct.code || updatedProduct.name,
+            notes: `تعديل تخفيض قيمة مخزون: ${updatedProduct.name}`,
+            currency: curr,
+            currencySymbol: sym,
+            sourceType: 'product_purchase',
+            sourceId: updatedProduct.id,
+            lines: [
+              { accountId: cogsAcc.id, accountCode: cogsAcc.code, accountName: cogsAcc.name, description: `تخفيض/عجز مخزون: ${updatedProduct.name}`, debit: absDiff, credit: 0 },
+              { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `تخفيض مخزون: ${updatedProduct.name}`, debit: 0, credit: absDiff },
+            ],
+          });
+        }
+      }
+    }
   };
 
   const updateProductPayer = (productId: string, paidBy: ExpensePayer) => {
@@ -1158,15 +1435,24 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   };
 
-  const deleteProduct = (id: string) => {
+  const deleteProduct = (id: string): { success: boolean; error?: string } => {
+    const target = products.find(p => p.id === id);
+    if (target && (Number(target.quantity) || 0) > 0) {
+      return {
+        success: false,
+        error: `لا يمكن حذف "${target.name}" لأن لديه رصيداً بالمخزن (${target.quantity}). صفّر الكمية أو عدّلها أولاً.`
+      };
+    }
     setProducts(prev => {
       const updated = prev.filter(p => p.id !== id);
       syncProductsToCloud(updated);
       return updated;
     });
+    return { success: true };
   };
 
-  const adjustProductStock = (productId: string, deltaQuantity: number, _reason?: string) => {
+  const adjustProductStock = (productId: string, deltaQuantity: number, reason?: string, postEntry = true) => {
+    const target = products.find(p => p.id === productId);
     setProducts(prev => {
       const updated = prev.map(p => {
         if (p.id === productId) {
@@ -1178,14 +1464,88 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       syncProductsToCloud(updated);
       return updated;
     });
+
+    if (postEntry && target && deltaQuantity !== 0) {
+      const unitCost = Number(target.costPrice) || 0;
+      const val = Math.round(Math.abs(deltaQuantity) * unitCost * 100) / 100;
+      const invAcc = accounts.find(a => a.code === '1140');
+      const cogsAcc = accounts.find(a => a.code === '5050') || accounts.find(a => a.code === '5140');
+      if (val > 0 && invAcc) {
+        const curr: Currency = target.currency || 'USD';
+        const sym = target.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+        const today = new Date().toISOString().split('T')[0];
+        if (deltaQuantity > 0) {
+          const { account: creditAcc, partnerId } = resolveFundingAccount({
+            payer: target.paidBy || 'abc',
+            debitAccount: invAcc,
+            paymentMethod: 'cash',
+            isPaid: true,
+          });
+          addJournalEntry({
+            entryNumber: `JE-STK-${Date.now().toString().slice(-5)}`,
+            date: today,
+            reference: target.code || target.name,
+            notes: reason || `وارد مخزون: ${target.name} (+${deltaQuantity})`,
+            currency: curr,
+            currencySymbol: sym,
+            sourceType: 'product_purchase',
+            sourceId: target.id,
+            lines: [
+              { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `زيادة مخزون: ${target.name}`, debit: val, credit: 0 },
+              { accountId: creditAcc.id, accountCode: creditAcc.code, accountName: creditAcc.name, description: `تمويل وارد مخزون`, debit: 0, credit: val, partnerId },
+            ],
+          });
+        } else if (cogsAcc) {
+          addJournalEntry({
+            entryNumber: `JE-STK-${Date.now().toString().slice(-5)}`,
+            date: today,
+            reference: target.code || target.name,
+            notes: reason || `صرف/عجز مخزون: ${target.name} (${deltaQuantity})`,
+            currency: curr,
+            currencySymbol: sym,
+            sourceType: 'product_purchase',
+            sourceId: target.id,
+            lines: [
+              { accountId: cogsAcc.id, accountCode: cogsAcc.code, accountName: cogsAcc.name, description: reason || `تخفيض مخزون: ${target.name}`, debit: val, credit: 0 },
+              { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `خروج من المخزون: ${target.name}`, debit: 0, credit: val },
+            ],
+          });
+        }
+      }
+    }
   };
 
-  // Asset Actions
+  // Asset Actions (Phase 4)
+  const getAssetAccountForCategory = (cat: Asset['category'], explicitCode?: string): Account | undefined => {
+    if (explicitCode) {
+      const found = accounts.find(a => a.code === explicitCode);
+      if (found) return found;
+    }
+    const mapCode =
+      cat === 'vehicles' ? '1220' :
+      cat === 'equipment' ? '1230' :
+      cat === 'leasehold' ? '1240' :
+      cat === 'other' ? '1250' : '1210';
+    return accounts.find(a => a.code === mapCode) || accounts.find(a => a.code === '1210');
+  };
+
   const addAsset = (assetData: Omit<Asset, 'id' | 'createdAt'>) => {
-    const id = `ast_${Date.now()}`;
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `ast_${crypto.randomUUID()}`
+      : `ast_${Date.now()}`;
+    const defaultLife =
+      assetData.category === 'equipment' ? 36 :
+      assetData.category === 'vehicles' ? 96 : 60;
+    const assetAcc = getAssetAccountForCategory(assetData.category, assetData.accountCode);
     const newAsset: Asset = {
       ...assetData,
       id,
+      accountCode: assetAcc?.code || assetData.accountCode || '1210',
+      paidBy: assetData.paidBy || 'abc',
+      paymentMethod: assetData.paymentMethod || 'cash',
+      usefulLifeMonths: assetData.usefulLifeMonths || defaultLife,
+      salvageValue: assetData.salvageValue ?? 0,
+      depreciationStartDate: assetData.depreciationStartDate || assetData.purchaseDate,
       createdAt: new Date().toISOString().split('T')[0]
     };
     setAssets(prev => {
@@ -1193,22 +1553,373 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       syncAssetsToCloud(updated);
       return updated;
     });
+
+    const price = Number(newAsset.purchasePrice) || 0;
+    if (price > 0 && assetAcc) {
+      const { account: creditAcc, partnerId } = resolveFundingAccount({
+        payer: newAsset.paidBy || 'abc',
+        debitAccount: assetAcc,
+        paymentMethod: newAsset.paymentMethod || 'cash',
+        isPaid: true,
+      });
+      const curr: Currency = newAsset.currency || 'USD';
+      const sym = newAsset.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+      addJournalEntry({
+        entryNumber: `JE-AST-${Date.now().toString().slice(-6)}`,
+        date: newAsset.purchaseDate || newAsset.createdAt,
+        reference: newAsset.code || newAsset.name,
+        notes: `شراء أصل ثابت: ${newAsset.name} (${newAsset.paidBy === 'amjad' ? 'رأس مال أمجد' : newAsset.paidBy === 'nour' ? 'رأس مال نور' : 'خزينة الشركة'})`,
+        currency: curr,
+        currencySymbol: sym,
+        sourceType: 'asset',
+        sourceId: id,
+        lines: [
+          {
+            accountId: assetAcc.id,
+            accountCode: assetAcc.code,
+            accountName: assetAcc.name,
+            description: `إثبات أصل ثابت: ${newAsset.name}`,
+            debit: price,
+            credit: 0,
+          },
+          {
+            accountId: creditAcc.id,
+            accountCode: creditAcc.code,
+            accountName: creditAcc.name,
+            description: `تمويل شراء أصل: ${newAsset.name}`,
+            debit: 0,
+            credit: price,
+            partnerId,
+          },
+        ],
+      });
+    }
   };
 
   const updateAsset = (updatedAsset: Asset) => {
+    const oldAsset = assets.find(a => a.id === updatedAsset.id);
     setAssets(prev => {
       const updated = prev.map(a => a.id === updatedAsset.id ? updatedAsset : a);
       syncAssetsToCloud(updated);
       return updated;
     });
+
+    if (
+      oldAsset &&
+      (oldAsset.purchasePrice !== updatedAsset.purchasePrice ||
+        oldAsset.paidBy !== updatedAsset.paidBy ||
+        oldAsset.accountCode !== updatedAsset.accountCode ||
+        oldAsset.currency !== updatedAsset.currency)
+    ) {
+      reverseEntriesBySource(updatedAsset.id, [], `تعديل بيانات الأصل ${updatedAsset.name}`);
+      const assetAcc = getAssetAccountForCategory(updatedAsset.category, updatedAsset.accountCode);
+      const price = Number(updatedAsset.purchasePrice) || 0;
+      if (price > 0 && assetAcc) {
+        const { account: creditAcc, partnerId } = resolveFundingAccount({
+          payer: updatedAsset.paidBy || 'abc',
+          debitAccount: assetAcc,
+          paymentMethod: updatedAsset.paymentMethod || 'cash',
+          isPaid: true,
+        });
+        const curr: Currency = updatedAsset.currency || 'USD';
+        const sym = updatedAsset.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+        addJournalEntry({
+          entryNumber: `JE-AST-${Date.now().toString().slice(-6)}`,
+          date: updatedAsset.purchaseDate || new Date().toISOString().split('T')[0],
+          reference: updatedAsset.code || updatedAsset.name,
+          notes: `تعديل قيد أصل ثابت: ${updatedAsset.name}`,
+          currency: curr,
+          currencySymbol: sym,
+          sourceType: 'asset',
+          sourceId: updatedAsset.id,
+          lines: [
+            { accountId: assetAcc.id, accountCode: assetAcc.code, accountName: assetAcc.name, description: `أصل ثابت: ${updatedAsset.name}`, debit: price, credit: 0 },
+            { accountId: creditAcc.id, accountCode: creditAcc.code, accountName: creditAcc.name, description: `تمويل أصل: ${updatedAsset.name}`, debit: 0, credit: price, partnerId },
+          ],
+        });
+      }
+    }
   };
 
-  const deleteAsset = (id: string) => {
+  const deleteAsset = (id: string): { success: boolean; error?: string } => {
+    const target = assets.find(a => a.id === id);
+    if (!target) return { success: false, error: 'الأصل غير موجود' };
+    reverseEntriesBySource(id, [], `استبعاد الأصل: ${target.name}`);
     setAssets(prev => {
       const updated = prev.filter(a => a.id !== id);
       syncAssetsToCloud(updated);
       return updated;
     });
+    return { success: true };
+  };
+
+  const runMonthlyDepreciation = (monthStr?: string): { count: number; message: string } => {
+    const now = new Date();
+    const targetMonth = monthStr || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthEnd = `${targetMonth}-28`;
+    const depExpAcc = accounts.find(a => a.code === '5950');
+    const accDepAcc = accounts.find(a => a.code === '1290');
+    if (!depExpAcc || !accDepAcc) {
+      return { count: 0, message: 'حسابات الإهلاك (5950 / 1290) غير موجودة في شجرة الحسابات' };
+    }
+
+    let count = 0;
+    assets.forEach(ast => {
+      if (ast.status !== 'active') return;
+      const startDate = ast.depreciationStartDate || ast.purchaseDate;
+      if (startDate && startDate > `${targetMonth}-31`) return;
+      const depSourceId = `${ast.id}_${targetMonth}`;
+      const alreadyDone = journalEntries.some(
+        j => j.sourceType === 'depreciation' && j.sourceId === depSourceId && j.status !== 'reversed'
+      );
+      if (alreadyDone) return;
+
+      const life = Number(ast.usefulLifeMonths) || 60;
+      const salvage = Number(ast.salvageValue) || 0;
+      const depreciable = Math.max(0, (Number(ast.purchasePrice) || 0) - salvage);
+      const monthly = Math.round((depreciable / life) * 100) / 100;
+      if (monthly <= 0) return;
+
+      const curr: Currency = ast.currency || 'USD';
+      const sym = ast.currencySymbol || (curr === 'SYP' ? 'ل.س' : '$');
+      const res = addJournalEntry({
+        entryNumber: `JE-DEP-${targetMonth}-${ast.code}`,
+        date: monthEnd,
+        reference: ast.code,
+        notes: `إهلاك شهر ${targetMonth} للأصل: ${ast.name}`,
+        currency: curr,
+        currencySymbol: sym,
+        sourceType: 'depreciation',
+        sourceId: depSourceId,
+        lines: [
+          { accountId: depExpAcc.id, accountCode: depExpAcc.code, accountName: depExpAcc.name, description: `مصروف إهلاك ${ast.name} (${targetMonth})`, debit: monthly, credit: 0 },
+          { accountId: accDepAcc.id, accountCode: accDepAcc.code, accountName: accDepAcc.name, description: `مجمع إهلاك ${ast.name} (${targetMonth})`, debit: 0, credit: monthly },
+        ],
+      });
+      if (res.success) count++;
+    });
+
+    return {
+      count,
+      message: count > 0 ? `تم احتساب وترحيل الإهلاك الشهري لـ ${count} أصل (${targetMonth}) ✓` : `لا توجد أصول مستحقة للإهلاك لشهر ${targetMonth}`,
+    };
+  };
+
+  // Phase 2.5 & 2.6: Partner Operations
+  const getPartnerConfig = (partnerId: 'amjad' | 'nour'): PartnerConfig => {
+    const list = companySettings.partners || initialCompanySettings.partners || [];
+    return (
+      list.find(p => p.id === partnerId) ||
+      (partnerId === 'amjad'
+        ? { id: 'amjad', name: 'أمجد', profitSharePercent: 70, capitalAccountCode: '3110', payableAccountCode: '2141', drawingsAccountCode: '3310' }
+        : { id: 'nour', name: 'نور', profitSharePercent: 30, capitalAccountCode: '3120', payableAccountCode: '2142', drawingsAccountCode: '3320' })
+    );
+  };
+
+  const depositPartnerCapital: AccountingContextType['depositPartnerCapital'] = ({ partnerId, amount, currency, depositAccountId, date, notes }) => {
+    if (amount <= 0) return { success: false, error: 'يجب أن يكون المبلغ أكبر من صفر' };
+    const partner = getPartnerConfig(partnerId);
+    const depositAcc = accounts.find(a => a.id === depositAccountId) || accounts.find(a => a.code === '1110');
+    const capAcc = accounts.find(a => a.code === partner.capitalAccountCode);
+    if (!depositAcc || !capAcc) return { success: false, error: 'الحسابات المطلوبة غير موجودة' };
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-CAP-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes || `إيداع رأس مال من الشريك ${partner.name}`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'partner_capital',
+      sourceId: partnerId,
+      lines: [
+        { accountId: depositAcc.id, accountCode: depositAcc.code, accountName: depositAcc.name, description: `إيداع رأس مال (${partner.name})`, debit: amount, credit: 0 },
+        { accountId: capAcc.id, accountCode: capAcc.code, accountName: capAcc.name, description: `زيادة رأس مال ${partner.name}`, debit: 0, credit: amount, partnerId },
+      ],
+    });
+  };
+
+  const repayPartnerDebt: AccountingContextType['repayPartnerDebt'] = ({ partnerId, amount, currency, fundingAccountId, date, notes }) => {
+    if (amount <= 0) return { success: false, error: 'يجب أن يكون المبلغ أكبر من صفر' };
+    const partner = getPartnerConfig(partnerId);
+    const payAcc = accounts.find(a => a.code === partner.payableAccountCode);
+    const fundAcc = accounts.find(a => a.id === fundingAccountId) || accounts.find(a => a.code === '1110');
+    if (!payAcc || !fundAcc) return { success: false, error: 'الحسابات المطلوبة غير موجودة' };
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-REP-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes || `تسديد مستحقات الشريك ${partner.name}`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'partner_repayment',
+      sourceId: partnerId,
+      lines: [
+        { accountId: payAcc.id, accountCode: payAcc.code, accountName: payAcc.name, description: `تسديد مستحقات ${partner.name}`, debit: amount, credit: 0, partnerId },
+        { accountId: fundAcc.id, accountCode: fundAcc.code, accountName: fundAcc.name, description: `صرف تسديد للشريك ${partner.name}`, debit: 0, credit: amount },
+      ],
+    });
+  };
+
+  const recordPartnerDrawing: AccountingContextType['recordPartnerDrawing'] = ({ partnerId, amount, currency, fundingAccountId, date, notes }) => {
+    if (amount <= 0) return { success: false, error: 'يجب أن يكون المبلغ أكبر من صفر' };
+    const partner = getPartnerConfig(partnerId);
+    const drawAcc = accounts.find(a => a.code === partner.drawingsAccountCode);
+    const fundAcc = accounts.find(a => a.id === fundingAccountId) || accounts.find(a => a.code === '1110');
+    if (!drawAcc || !fundAcc) return { success: false, error: 'الحسابات المطلوبة غير موجودة' };
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-DRW-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes || `مسحوبات شخصية للشريك ${partner.name}`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'partner_drawing',
+      sourceId: partnerId,
+      lines: [
+        { accountId: drawAcc.id, accountCode: drawAcc.code, accountName: drawAcc.name, description: `مسحوبات شخصية (${partner.name})`, debit: amount, credit: 0, partnerId },
+        { accountId: fundAcc.id, accountCode: fundAcc.code, accountName: fundAcc.name, description: `صرف مسحوبات ${partner.name}`, debit: 0, credit: amount },
+      ],
+    });
+  };
+
+  const convertPartnerDebtToCapital: AccountingContextType['convertPartnerDebtToCapital'] = ({ partnerId, amount, currency, date, notes }) => {
+    if (amount <= 0) return { success: false, error: 'يجب أن يكون المبلغ أكبر من صفر' };
+    const partner = getPartnerConfig(partnerId);
+    const payAcc = accounts.find(a => a.code === partner.payableAccountCode);
+    const capAcc = accounts.find(a => a.code === partner.capitalAccountCode);
+    if (!payAcc || !capAcc) return { success: false, error: 'الحسابات المطلوبة غير موجودة' };
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-CONV-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes || `تحويل مستحقات ${partner.name} إلى رأس مال`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'partner_capital',
+      sourceId: partnerId,
+      lines: [
+        { accountId: payAcc.id, accountCode: payAcc.code, accountName: payAcc.name, description: `إقفال مستحقات للتحويل لرأس مال (${partner.name})`, debit: amount, credit: 0, partnerId },
+        { accountId: capAcc.id, accountCode: capAcc.code, accountName: capAcc.name, description: `زيادة رأس مال ${partner.name}`, debit: 0, credit: amount, partnerId },
+      ],
+    });
+  };
+
+  const distributeProfits: AccountingContextType['distributeProfits'] = ({ currency, from, to, date, notes }) => {
+    const rev = accounts.filter(a => a.category === 'revenue').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to }), 0);
+    const exp = accounts.filter(a => a.category === 'expense').reduce((s, a) => s + getAccountBalance(a.id, { currency, from, to }), 0);
+    const periodProfit = Math.round((rev - exp) * 100) / 100;
+    const retainedAcc = accounts.find(a => a.code === '3200');
+    const amjad = getPartnerConfig('amjad');
+    const nour = getPartnerConfig('nour');
+    const amjadPay = accounts.find(a => a.code === amjad.payableAccountCode);
+    const nourPay = accounts.find(a => a.code === nour.payableAccountCode);
+    if (!retainedAcc || !amjadPay || !nourPay) return { success: false, error: 'حسابات التوزيع غير مكتملة' };
+    if (periodProfit <= 0) return { success: false, error: 'صافي الربح للفترة صفر أو سالب، لا يوجد ربح للتوزيع' };
+
+    const amjadShare = Math.round(periodProfit * (amjad.profitSharePercent / 100) * 100) / 100;
+    const nourShare = Math.round((periodProfit - amjadShare) * 100) / 100;
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-DIST-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes || `اعتماد توزيع أرباح (${amjad.profitSharePercent}% ${amjad.name} / ${nour.profitSharePercent}% ${nour.name})`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'profit_distribution',
+      lines: [
+        { accountId: retainedAcc.id, accountCode: retainedAcc.code, accountName: retainedAcc.name, description: `توزيع أرباح الفترة`, debit: periodProfit, credit: 0 },
+        { accountId: amjadPay.id, accountCode: amjadPay.code, accountName: amjadPay.name, description: `حصة ${amjad.name} (${amjad.profitSharePercent}%)`, debit: 0, credit: amjadShare, partnerId: 'amjad' },
+        { accountId: nourPay.id, accountCode: nourPay.code, accountName: nourPay.name, description: `حصة ${nour.name} (${nour.profitSharePercent}%)`, debit: 0, credit: nourShare, partnerId: 'nour' },
+      ],
+    });
+  };
+
+  const closeFiscalYear: AccountingContextType['closeFiscalYear'] = ({ year, currency, date }) => {
+    const retainedAcc = accounts.find(a => a.code === '3200');
+    if (!retainedAcc) return { success: false, error: 'حساب الأرباح المبقاة (3200) غير موجود' };
+    const from = `${year}-01-01`;
+    const to = `${year}-12-31`;
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+
+    const closingLines: JournalLine[] = [];
+    let netYear = 0;
+
+    accounts.filter(a => a.category === 'revenue').forEach(acc => {
+      const bal = getAccountBalance(acc.id, { currency, from, to });
+      if (Math.abs(bal) > 0.001) {
+        netYear += bal;
+        closingLines.push({
+          accountId: acc.id,
+          accountCode: acc.code,
+          accountName: acc.name,
+          description: `إقفال إيرادات ${year}`,
+          debit: bal > 0 ? bal : 0,
+          credit: bal < 0 ? Math.abs(bal) : 0,
+        });
+      }
+    });
+
+    accounts.filter(a => a.category === 'expense').forEach(acc => {
+      const bal = getAccountBalance(acc.id, { currency, from, to });
+      if (Math.abs(bal) > 0.001) {
+        netYear -= bal;
+        closingLines.push({
+          accountId: acc.id,
+          accountCode: acc.code,
+          accountName: acc.name,
+          description: `إقفال مصروفات ${year}`,
+          debit: bal < 0 ? Math.abs(bal) : 0,
+          credit: bal > 0 ? bal : 0,
+        });
+      }
+    });
+
+    if (closingLines.length > 0 && Math.abs(netYear) > 0.001) {
+      closingLines.push({
+        accountId: retainedAcc.id,
+        accountCode: retainedAcc.code,
+        accountName: retainedAcc.name,
+        description: `ترحيل صافي نتيجة عام ${year}`,
+        debit: netYear < 0 ? Math.abs(netYear) : 0,
+        credit: netYear > 0 ? netYear : 0,
+      });
+      const res = addJournalEntry({
+        entryNumber: `JE-CLOSE-${year}-${currency}`,
+        date,
+        notes: `قيد إقفال السنة المالية ${year} (${sym})`,
+        currency,
+        currencySymbol: sym,
+        sourceType: 'correction',
+        lines: closingLines,
+      });
+      if (!res.success) return res;
+    }
+
+    // Close partner drawings (3310/3320) into capital accounts (3110/3120)
+    (['amjad', 'nour'] as const).forEach(pid => {
+      const partner = getPartnerConfig(pid);
+      const drawAcc = accounts.find(a => a.code === partner.drawingsAccountCode);
+      const capAcc = accounts.find(a => a.code === partner.capitalAccountCode);
+      if (drawAcc && capAcc) {
+        const drawBal = getAccountBalance(drawAcc.id, { currency, to });
+        if (drawBal > 0.001) {
+          addJournalEntry({
+            entryNumber: `JE-CLOSE-DRW-${year}-${pid}`,
+            date,
+            notes: `إقفال مسحوبات ${partner.name} لعام ${year}`,
+            currency,
+            currencySymbol: sym,
+            sourceType: 'correction',
+            lines: [
+              { accountId: capAcc.id, accountCode: capAcc.code, accountName: capAcc.name, description: `تخفيض رأس مال بالمسحوبات (${year})`, debit: drawBal, credit: 0, partnerId: pid },
+              { accountId: drawAcc.id, accountCode: drawAcc.code, accountName: drawAcc.name, description: `إقفال مسحوبات ${partner.name} (${year})`, debit: 0, credit: drawBal, partnerId: pid },
+            ],
+          });
+        }
+      }
+    });
+
+    return { success: true };
   };
 
   // Quotation Actions
@@ -1381,16 +2092,135 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }));
   };
 
+  // Helper: build balanced journal lines for an invoice (revenue, AR/cash, COGS, external cost)
+  const buildInvoiceJournalLines = (inv: Invoice): JournalLine[] => {
+    const revCode =
+      inv.productionSource === 'dtf' ? '4110' :
+      inv.productionSource === 'uv' ? '4120' :
+      inv.saleType === 'product' ? '4130' : '4100';
+    const salesAcc = accounts.find(a => a.code === revCode) || accounts.find(a => a.code === '4100') || accounts.find(a => a.category === 'revenue');
+    const paymentAcc = inv.paymentMethod === 'sham_cash'
+      ? (accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'))
+      : inv.paymentMethod === 'bank'
+      ? (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'))
+      : (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'));
+    const arAcc = accounts.find(a => a.code === '1130');
+    const lines: JournalLine[] = [];
+    const remaining = Math.max(0, inv.totalAmount - inv.paidAmount);
+
+    if (salesAcc && inv.totalAmount > 0) {
+      if (inv.paidAmount > 0 && paymentAcc) {
+        const methodLabel = inv.paymentMethod === 'sham_cash' ? 'محفظة شام كاش' : inv.paymentMethod === 'bank' ? 'حساب بنكي' : 'نقدي (خزينة)';
+        lines.push({
+          accountId: paymentAcc.id,
+          accountCode: paymentAcc.code,
+          accountName: paymentAcc.name,
+          description: `تحصيل ${methodLabel} - مبيعات ${inv.invoiceNumber}`,
+          debit: inv.paidAmount,
+          credit: 0,
+        });
+      }
+      if (remaining > 0 && arAcc) {
+        lines.push({
+          accountId: arAcc.id,
+          accountCode: arAcc.code,
+          accountName: arAcc.name,
+          description: `مستحق عملاء - فاتورة ${inv.invoiceNumber}`,
+          debit: remaining,
+          credit: 0,
+          contactId: inv.customerId,
+        });
+      }
+      lines.push({
+        accountId: salesAcc.id,
+        accountCode: salesAcc.code,
+        accountName: salesAcc.name,
+        description: `إيراد مبيعات فاتورة ${inv.invoiceNumber}`,
+        debit: 0,
+        credit: inv.totalAmount,
+      });
+    }
+
+    // Phase 3.3: COGS for product items (Debit 5050 / Credit 1140)
+    const cogsAcc = accounts.find(a => a.code === '5050') || accounts.find(a => a.code === '5140');
+    const invAcc = accounts.find(a => a.code === '1140');
+    if (cogsAcc && invAcc) {
+      let totalCogs = 0;
+      inv.items.forEach(it => {
+        if (it.productId && (Number(it.quantity) || 0) > 0) {
+          const prod = products.find(p => p.id === it.productId);
+          const unitCost = it.costPrice !== undefined ? Number(it.costPrice) : (Number(prod?.costPrice) || 0);
+          totalCogs += unitCost * Number(it.quantity);
+        }
+      });
+      totalCogs = Math.round(totalCogs * 100) / 100;
+      if (totalCogs > 0) {
+        lines.push({
+          accountId: cogsAcc.id,
+          accountCode: cogsAcc.code,
+          accountName: cogsAcc.name,
+          description: `تكلفة بضاعة مباعة - فاتورة ${inv.invoiceNumber}`,
+          debit: totalCogs,
+          credit: 0,
+        });
+        lines.push({
+          accountId: invAcc.id,
+          accountCode: invAcc.code,
+          accountName: invAcc.name,
+          description: `صرف مخزون مباع - فاتورة ${inv.invoiceNumber}`,
+          debit: 0,
+          credit: totalCogs,
+        });
+      }
+    }
+
+    // Phase 3.4: External printing cost (Debit 5150 / Credit funding account)
+    const extCost = Number(inv.externalCost) || 0;
+    const extAcc = accounts.find(a => a.code === '5150');
+    if (extCost > 0 && extAcc) {
+      const { account: creditAcc } = resolveFundingAccount({
+        payer: 'abc',
+        debitAccount: extAcc,
+        paymentMethod: inv.externalPaymentMethod || 'cash',
+        isPaid: inv.externalStatus !== 'unpaid',
+      });
+      lines.push({
+        accountId: extAcc.id,
+        accountCode: extAcc.code,
+        accountName: extAcc.name,
+        description: `تكلفة تنفيذ خارجي (${inv.externalSupplierName || 'مطبعة خارجية'}) - ${inv.invoiceNumber}`,
+        debit: extCost,
+        credit: 0,
+      });
+      lines.push({
+        accountId: creditAcc.id,
+        accountCode: creditAcc.code,
+        accountName: creditAcc.name,
+        description: inv.externalStatus === 'unpaid'
+          ? `مستحق مورد خارجي (${inv.externalSupplierName || ''})`
+          : `سداد تكلفة خارجية - ${inv.invoiceNumber}`,
+        debit: 0,
+        credit: extCost,
+      });
+    }
+
+    return lines;
+  };
+
   // Add Invoice
   const addInvoice = (invoiceData: Omit<Invoice, 'id' | 'createdAt'>) => {
     const currency: Currency = invoiceData.currency || 'USD';
     const currencySymbol = invoiceData.currencySymbol || (currency === 'SYP' ? 'ل.س' : '$');
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `inv_${crypto.randomUUID()}`
+      : `inv_${Date.now()}`;
 
     const newInvoice: Invoice = {
       ...invoiceData,
       currency,
       currencySymbol,
-      id: `inv_${Date.now()}`,
+      exchangeRate: invoiceData.exchangeRate || globalExchangeRate,
+      id,
       createdAt: new Date().toISOString()
     };
 
@@ -1413,85 +2243,36 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       updated_at: new Date().toISOString(),
     });
 
-    // Deduct stock for products sold in this invoice
+    // Deduct stock for products sold in this invoice (COGS entry is posted below)
     newInvoice.items.forEach(item => {
       if (item.productId && item.quantity > 0) {
-        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات فاتورة ${newInvoice.invoiceNumber}`);
+        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات فاتورة ${newInvoice.invoiceNumber}`, false);
       }
     });
 
-    // Update contact balance if unpaid or partial
-    const remaining = newInvoice.totalAmount - newInvoice.paidAmount;
-    if (remaining > 0) {
-      setContacts(prev => prev.map(c => 
-        c.id === newInvoice.customerId ? { ...c, balance: c.balance + remaining } : c
-      ));
-    }
-
-    // Post automatic journal entry for sales
-    const salesAcc = accounts.find(a => a.code === '4100') || accounts.find(a => a.category === 'revenue');
-    const paymentAcc = newInvoice.paymentMethod === 'sham_cash'
-      ? (accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'))
-      : newInvoice.paymentMethod === 'bank'
-      ? (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'))
-      : (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'));
-    const arAcc = accounts.find(a => a.code === '1130');
-
-    if (salesAcc) {
-      const lines = [];
-      if (newInvoice.paidAmount > 0 && paymentAcc) {
-        const methodLabel = newInvoice.paymentMethod === 'sham_cash' ? 'محفظة شام كاش' : newInvoice.paymentMethod === 'bank' ? 'حساب بنكي' : 'نقدي (خزينة)';
-        lines.push({
-          accountId: paymentAcc.id,
-          accountCode: paymentAcc.code,
-          accountName: paymentAcc.name,
-          description: `تحصيل ${methodLabel} - مبيعات ${newInvoice.invoiceNumber}`,
-          debit: newInvoice.paidAmount,
-          credit: 0
-        });
-      }
-      if (remaining > 0 && arAcc) {
-        lines.push({
-          accountId: arAcc.id,
-          accountCode: arAcc.code,
-          accountName: arAcc.name,
-          description: `مستحق عملاء - فاتورة ${newInvoice.invoiceNumber}`,
-          debit: remaining,
-          credit: 0
-        });
-      }
-      lines.push({
-        accountId: salesAcc.id,
-        accountCode: salesAcc.code,
-        accountName: salesAcc.name,
-        description: `إيراد مبيعات فاتورة ${newInvoice.invoiceNumber}`,
-        debit: 0,
-        credit: newInvoice.totalAmount
+    const lines = buildInvoiceJournalLines(newInvoice);
+    if (lines.length >= 2) {
+      addJournalEntry({
+        entryNumber: `JE-INV-${newInvoice.invoiceNumber}`,
+        date: newInvoice.date,
+        reference: newInvoice.invoiceNumber,
+        notes: `إثبات مبيعات الفاتورة ${newInvoice.invoiceNumber} للعميل ${newInvoice.customerName} (${currencySymbol})`,
+        currency,
+        currencySymbol,
+        sourceType: 'invoice',
+        sourceId: newInvoice.id,
+        exchangeRate: newInvoice.exchangeRate,
+        lines
       });
-
-      if (lines.length >= 2) {
-        addJournalEntry({
-          entryNumber: `JE-INV-${newInvoice.invoiceNumber}`,
-          date: newInvoice.date,
-          reference: newInvoice.invoiceNumber,
-          notes: `إثبات مبيعات الفاتورة ${newInvoice.invoiceNumber} للعميل ${newInvoice.customerName} (${currencySymbol})`,
-          currency,
-          currencySymbol,
-          lines
-        });
-      }
     }
   };
 
-  // Update Invoice
+  // Update Invoice (Phase 5.3: reverse old entry + post new entry)
   const updateInvoice = (updatedInvoice: Invoice) => {
     const oldInv = invoices.find(i => i.id === updatedInvoice.id);
     if (!oldInv) return;
 
-    // 1. Update Invoices State
     setInvoices(prev => prev.map(inv => inv.id === updatedInvoice.id ? updatedInvoice : inv));
-
-    // 2. Sync to Cloud
     syncRowToCloud('accounting_invoices', {
       id: updatedInvoice.id,
       invoice_number: updatedInvoice.invoiceNumber,
@@ -1510,218 +2291,169 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       updated_at: new Date().toISOString(),
     });
 
-    // 3. Stock adjustments
+    // Stock adjustments (without extra stock journal entries since COGS handles it)
     oldInv.items.forEach(item => {
       if (item.productId && item.quantity > 0) {
-        adjustProductStock(item.productId, item.quantity, `إلغاء خصم لتعديل فاتورة ${oldInv.invoiceNumber}`);
+        adjustProductStock(item.productId, item.quantity, `إلغاء خصم لتعديل فاتورة ${oldInv.invoiceNumber}`, false);
       }
     });
     updatedInvoice.items.forEach(item => {
       if (item.productId && item.quantity > 0) {
-        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات معدلة ${updatedInvoice.invoiceNumber}`);
+        adjustProductStock(item.productId, -item.quantity, `خصم مبيعات معدلة ${updatedInvoice.invoiceNumber}`, false);
       }
     });
 
-    // 4. Contact balance adjustments
-    const oldRemaining = Math.max(0, oldInv.totalAmount - oldInv.paidAmount);
-    const newRemaining = Math.max(0, updatedInvoice.totalAmount - updatedInvoice.paidAmount);
+    // Reverse old posted entry and post fresh balanced entry
+    reverseEntriesBySource(updatedInvoice.id, [updatedInvoice.invoiceNumber, `JE-INV-${updatedInvoice.invoiceNumber}`], `تعديل الفاتورة ${updatedInvoice.invoiceNumber}`);
 
-    if (oldInv.customerId === updatedInvoice.customerId) {
-      const diff = newRemaining - oldRemaining;
-      if (diff !== 0 && updatedInvoice.customerId) {
-        setContacts(prev => prev.map(c => 
-          c.id === updatedInvoice.customerId ? { ...c, balance: c.balance + diff } : c
-        ));
-      }
-    } else {
-      setContacts(prev => prev.map(c => {
-        if (c.id === oldInv.customerId) {
-          return { ...c, balance: c.balance - oldRemaining };
-        }
-        if (c.id === updatedInvoice.customerId) {
-          return { ...c, balance: c.balance + newRemaining };
-        }
-        return c;
-      }));
+    const lines = buildInvoiceJournalLines(updatedInvoice);
+    if (lines.length >= 2) {
+      addJournalEntry({
+        entryNumber: `JE-INV-${updatedInvoice.invoiceNumber}-R${Date.now().toString().slice(-3)}`,
+        date: updatedInvoice.date,
+        reference: updatedInvoice.invoiceNumber,
+        notes: `تعديل مبيعات الفاتورة ${updatedInvoice.invoiceNumber} للعميل ${updatedInvoice.customerName} (${updatedInvoice.currencySymbol || '$'})`,
+        currency: updatedInvoice.currency || 'USD',
+        currencySymbol: updatedInvoice.currencySymbol || '$',
+        sourceType: 'invoice',
+        sourceId: updatedInvoice.id,
+        exchangeRate: updatedInvoice.exchangeRate || globalExchangeRate,
+        lines
+      });
     }
+  };
 
-    // 5. Update Journal Entry if exists
-    const jeIndex = journalEntries.findIndex(j => 
-      j.reference === updatedInvoice.invoiceNumber || 
-      j.entryNumber === `JE-INV-${updatedInvoice.invoiceNumber}`
-    );
+  // Phase 5.4: Safe markInvoicePaid (no side effects inside setState updater, supports partial payment)
+  const markInvoicePaid = (id: string, depositAccountId?: string, amount?: number, paymentDate?: string) => {
+    const inv = invoices.find(i => i.id === id);
+    if (!inv || inv.status === 'cancelled') return;
 
-    const salesAcc = accounts.find(a => a.code === '4100') || accounts.find(a => a.category === 'revenue');
-    const paymentAcc = updatedInvoice.paymentMethod === 'sham_cash'
-      ? (accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'))
-      : updatedInvoice.paymentMethod === 'bank'
-      ? (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'))
-      : (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'));
+    const unpaidAmount = Math.max(0, inv.totalAmount - inv.paidAmount);
+    if (unpaidAmount <= 0) return;
+
+    const payAmount = amount !== undefined ? Math.min(unpaidAmount, Math.max(0, amount)) : unpaidAmount;
+    if (payAmount <= 0) return;
+
+    const newPaidAmount = Math.round((inv.paidAmount + payAmount) * 100) / 100;
+    const newStatus: Invoice['status'] = newPaidAmount >= inv.totalAmount - 0.01 ? 'paid' : 'partial';
+
+    const updatedInv: Invoice = {
+      ...inv,
+      status: newStatus,
+      paidAmount: newPaidAmount,
+    };
+
+    setInvoices(prev => prev.map(i => i.id === id ? updatedInv : i));
+    syncRowToCloud('accounting_invoices', {
+      id: updatedInv.id,
+      invoice_number: updatedInv.invoiceNumber,
+      customer_id: updatedInv.customerId,
+      customer_name: updatedInv.customerName,
+      date: updatedInv.date,
+      due_date: updatedInv.dueDate,
+      currency: updatedInv.currency || 'USD',
+      currency_symbol: updatedInv.currencySymbol || '$',
+      total_amount: updatedInv.totalAmount,
+      paid_amount: updatedInv.paidAmount,
+      status: updatedInv.status,
+      sale_type: updatedInv.saleType || 'service',
+      payment_method: updatedInv.paymentMethod || 'cash',
+      data: updatedInv,
+      updated_at: new Date().toISOString(),
+    });
+
+    const bankAcc = depositAccountId
+      ? accounts.find(a => a.id === depositAccountId)
+      : (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'));
     const arAcc = accounts.find(a => a.code === '1130');
+    const invSym = inv.currencySymbol || (inv.currency === 'SYP' ? 'ل.س' : '$');
 
-    if (jeIndex !== -1 && salesAcc) {
-      const existingJE = journalEntries[jeIndex];
-      const lines = [];
-
-      if (updatedInvoice.paidAmount > 0 && paymentAcc) {
-        const methodLabel = updatedInvoice.paymentMethod === 'sham_cash' ? 'محفظة شام كاش' : updatedInvoice.paymentMethod === 'bank' ? 'حساب بنكي' : 'نقدي (خزينة)';
-        lines.push({
-          accountId: paymentAcc.id,
-          accountCode: paymentAcc.code,
-          accountName: paymentAcc.name,
-          description: `تحصيل ${methodLabel} - مبيعات ${updatedInvoice.invoiceNumber}`,
-          debit: updatedInvoice.paidAmount,
-          credit: 0
-        });
-      }
-
-      if (newRemaining > 0 && arAcc) {
-        lines.push({
-          accountId: arAcc.id,
-          accountCode: arAcc.code,
-          accountName: arAcc.name,
-          description: `مستحق عملاء - فاتورة ${updatedInvoice.invoiceNumber}`,
-          debit: newRemaining,
-          credit: 0
-        });
-      }
-
-      lines.push({
-        accountId: salesAcc.id,
-        accountCode: salesAcc.code,
-        accountName: salesAcc.name,
-        description: `إيراد مبيعات فاتورة ${updatedInvoice.invoiceNumber}`,
-        debit: 0,
-        credit: updatedInvoice.totalAmount
+    if (bankAcc && arAcc) {
+      addJournalEntry({
+        entryNumber: `JE-PAY-${inv.invoiceNumber}-${Date.now().toString().slice(-3)}`,
+        date: paymentDate || new Date().toISOString().split('T')[0],
+        reference: inv.invoiceNumber,
+        notes: `${newStatus === 'paid' ? 'سداد كامل' : 'دفعة جزئية'} للفاتورة ${inv.invoiceNumber} (${invSym})`,
+        currency: inv.currency || 'USD',
+        currencySymbol: invSym,
+        sourceType: 'invoice_payment',
+        sourceId: inv.id,
+        exchangeRate: inv.exchangeRate || globalExchangeRate,
+        lines: [
+          {
+            accountId: bankAcc.id,
+            accountCode: bankAcc.code,
+            accountName: bankAcc.name,
+            description: `تحصيل فاتورة ${inv.invoiceNumber}`,
+            debit: payAmount,
+            credit: 0,
+          },
+          {
+            accountId: arAcc.id,
+            accountCode: arAcc.code,
+            accountName: arAcc.name,
+            description: `تخفيض ذمة العميل ${inv.customerName}`,
+            debit: 0,
+            credit: payAmount,
+            contactId: inv.customerId,
+          },
+        ],
       });
-
-      if (lines.length >= 2) {
-        const updatedJE: JournalEntry = {
-          ...existingJE,
-          date: updatedInvoice.date,
-          reference: updatedInvoice.invoiceNumber,
-          notes: `إثبات مبيعات الفاتورة ${updatedInvoice.invoiceNumber} للعميل ${updatedInvoice.customerName} (${updatedInvoice.currencySymbol || '$'})`,
-          currency: updatedInvoice.currency || 'USD',
-          currencySymbol: updatedInvoice.currencySymbol || '$',
-          lines
-        };
-        setJournalEntries(prev => prev.map((j, idx) => idx === jeIndex ? updatedJE : j));
-        syncRowToCloud('accounting_journal', {
-          id: updatedJE.id,
-          entry_number: updatedJE.entryNumber,
-          date: updatedJE.date,
-          reference: updatedJE.reference,
-          notes: updatedJE.notes,
-          currency: updatedJE.currency || 'USD',
-          currency_symbol: updatedJE.currencySymbol || '$',
-          total_debit: updatedJE.lines.reduce((s, l) => s + (l.debit || 0), 0),
-          total_credit: updatedJE.lines.reduce((s, l) => s + (l.credit || 0), 0),
-          data: updatedJE,
-          updated_at: new Date().toISOString(),
-        });
-      }
     }
   };
 
-  const markInvoicePaid = (id: string, depositAccountId?: string) => {
-    setInvoices(prev => prev.map(inv => {
-      if (inv.id !== id) return inv;
-      const unpaidAmount = inv.totalAmount - inv.paidAmount;
-      if (unpaidAmount <= 0) return inv;
-
-      // Update customer balance
-      setContacts(cList => cList.map(c => 
-        c.id === inv.customerId ? { ...c, balance: Math.max(0, c.balance - unpaidAmount) } : c
-      ));
-
-      // Post journal entry
-      const bankAcc = depositAccountId 
-        ? accounts.find(a => a.id === depositAccountId) 
-        : (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'));
-      const arAcc = accounts.find(a => a.code === '1130');
-      const invSym = inv.currencySymbol || (inv.currency === 'SYP' ? 'ل.س' : '$');
-
-      if (bankAcc && arAcc) {
-        addJournalEntry({
-          entryNumber: `JE-PAY-${inv.invoiceNumber}`,
-          date: new Date().toISOString().split('T')[0],
-          reference: inv.invoiceNumber,
-          notes: `سداد مستحق الفاتورة ${inv.invoiceNumber} بالكامل (${invSym})`,
-          currency: inv.currency || 'USD',
-          currencySymbol: invSym,
-          lines: [
-            {
-              accountId: bankAcc.id,
-              accountCode: bankAcc.code,
-              accountName: bankAcc.name,
-              description: `إيداع تحصيل فاتورة ${inv.invoiceNumber}`,
-              debit: unpaidAmount,
-              credit: 0
-            },
-            {
-              accountId: arAcc.id,
-              accountCode: arAcc.code,
-              accountName: arAcc.name,
-              description: `إقفال ذمة العميل ${inv.customerName}`,
-              debit: 0,
-              credit: unpaidAmount
-            }
-          ]
-        });
-      }
-
-      const updatedInv = {
-        ...inv,
-        status: 'paid' as const,
-        paidAmount: inv.totalAmount
-      };
-      syncRowToCloud('accounting_invoices', {
-        id: updatedInv.id,
-        invoice_number: updatedInv.invoiceNumber,
-        customer_id: updatedInv.customerId,
-        customer_name: updatedInv.customerName,
-        date: updatedInv.date,
-        due_date: updatedInv.dueDate,
-        currency: updatedInv.currency || 'USD',
-        currency_symbol: updatedInv.currencySymbol || '$',
-        total_amount: updatedInv.totalAmount,
-        paid_amount: updatedInv.paidAmount,
-        status: updatedInv.status,
-        sale_type: updatedInv.saleType || 'service',
-        payment_method: updatedInv.paymentMethod || 'cash',
-        data: updatedInv,
-        updated_at: new Date().toISOString(),
-      });
-      return updatedInv;
-    }));
-  };
-
+  // Phase 5.2: Cancel invoice instead of hard delete + reverse entries + restore stock
   const deleteInvoice = (id: string) => {
     const inv = invoices.find(i => i.id === id);
-    if (inv) {
-      // Restore product stock if any items had productId
-      inv.items.forEach(item => {
-        if (item.productId && item.quantity > 0) {
-          adjustProductStock(item.productId, item.quantity, `استرجاع مخزون بسبب حذف الفاتورة ${inv.invoiceNumber}`);
-        }
-      });
-    }
-    setInvoices(prev => prev.filter(inv => inv.id !== id));
-    deleteRowFromCloud('accounting_invoices', id);
+    if (!inv || inv.status === 'cancelled') return;
+
+    inv.items.forEach(item => {
+      if (item.productId && item.quantity > 0) {
+        adjustProductStock(item.productId, item.quantity, `استرجاع مخزون بسبب إلغاء الفاتورة ${inv.invoiceNumber}`, false);
+      }
+    });
+
+    reverseEntriesBySource(inv.id, [inv.invoiceNumber, `JE-INV-${inv.invoiceNumber}`, `JE-PAY-${inv.invoiceNumber}`], `إلغاء الفاتورة ${inv.invoiceNumber}`);
+
+    const cancelledInv: Invoice = { ...inv, status: 'cancelled' };
+    setInvoices(prev => prev.map(i => i.id === id ? cancelledInv : i));
+    syncRowToCloud('accounting_invoices', {
+      id: cancelledInv.id,
+      invoice_number: cancelledInv.invoiceNumber,
+      customer_id: cancelledInv.customerId,
+      customer_name: cancelledInv.customerName,
+      date: cancelledInv.date,
+      due_date: cancelledInv.dueDate,
+      currency: cancelledInv.currency || 'USD',
+      currency_symbol: cancelledInv.currencySymbol || '$',
+      total_amount: cancelledInv.totalAmount,
+      paid_amount: cancelledInv.paidAmount,
+      status: cancelledInv.status,
+      sale_type: cancelledInv.saleType || 'service',
+      payment_method: cancelledInv.paymentMethod || 'cash',
+      data: cancelledInv,
+      updated_at: new Date().toISOString(),
+    });
   };
 
-  // Add Expense
+  // Add Expense (Phase 2.4: uses resolveFundingAccount so partner-paid expenses credit 2141/2142 or 3110/3120!)
   const addExpense = (expData: Omit<ExpenseBill, 'id' | 'createdAt'>) => {
     const currency: Currency = expData.currency || 'USD';
     const currencySymbol = expData.currencySymbol || (currency === 'SYP' ? 'ل.س' : '$');
     const paidBy = expData.paidBy || 'abc';
+    const partnersList = companySettings.partners || initialCompanySettings.partners || [];
+    const partnerObj = partnersList.find(p => p.id === paidBy);
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `exp_${crypto.randomUUID()}`
+      : `exp_${Date.now()}`;
 
     const newExp: ExpenseBill = {
       ...expData,
       currency,
       currencySymbol,
       paidBy,
-      id: `exp_${Date.now()}`,
+      exchangeRate: expData.exchangeRate || globalExchangeRate,
+      id,
       createdAt: new Date().toISOString()
     };
 
@@ -1742,58 +2474,54 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       updated_at: new Date().toISOString(),
     });
 
-    // Update vendor balance if unpaid
-    if (newExp.status === 'unpaid' && newExp.vendorId) {
-      setContacts(prev => prev.map(c => 
-        c.id === newExp.vendorId ? { ...c, balance: c.balance + newExp.amount } : c
-      ));
-    }
-
-    // Post journal entry
     const expAcc = accounts.find(a => a.id === newExp.accountId) || accounts.find(a => a.category === 'expense');
-    const paymentAcc = newExp.paymentMethod === 'cash' 
-      ? (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'))
-      : newExp.paymentMethod === 'sham_cash'
-      ? (accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'))
-      : (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'));
-    const apAcc = accounts.find(a => a.code === '2110');
-
     if (expAcc) {
-      const creditAcc = newExp.status === 'paid' ? paymentAcc : apAcc;
-      if (creditAcc) {
-        const payerLabel = newExp.paidBy === 'amjad' ? 'بواسطة أمجد' : newExp.paidBy === 'nour' ? 'بواسطة نور' : 'شركة ABC';
-        addJournalEntry({
-          entryNumber: `JE-${newExp.billNumber}`,
-          date: newExp.date,
-          reference: newExp.billNumber,
-          notes: `تسجيل مصروف: ${newExp.notes || newExp.vendorName} [${payerLabel}] (${currencySymbol})`,
-          currency,
-          currencySymbol,
-          lines: [
-            {
-              accountId: expAcc.id,
-              accountCode: expAcc.code,
-              accountName: expAcc.name,
-              description: newExp.notes || 'مصروف تشغيلي',
-              debit: newExp.amount,
-              credit: 0
-            },
-            {
-              accountId: creditAcc.id,
-              accountCode: creditAcc.code,
-              accountName: creditAcc.name,
-              description: newExp.status === 'paid' 
-                ? (newExp.paidBy === 'amjad' ? 'تسديد من أمجد (حساب خاص)' : newExp.paidBy === 'nour' ? 'تسديد من نور (حساب خاص)' : 'تسديد من خزينة الشركة')
-                : `التزام مستحق للمورد ${newExp.vendorName}`,
-              debit: 0,
-              credit: newExp.amount
-            }
-          ]
-        });
-      }
+      const { account: creditAcc, partnerId } = resolveFundingAccount({
+        payer: paidBy,
+        debitAccount: expAcc,
+        paymentMethod: newExp.paymentMethod,
+        isPaid: newExp.status === 'paid',
+      });
+      const payerLabel = partnerObj ? `بواسطة ${partnerObj.name}` : 'شركة ABC';
+      addJournalEntry({
+        entryNumber: `JE-${newExp.billNumber}`,
+        date: newExp.date,
+        reference: newExp.billNumber,
+        notes: `تسجيل مصروف: ${newExp.notes || newExp.vendorName} [${payerLabel}] (${currencySymbol})`,
+        currency,
+        currencySymbol,
+        sourceType: 'expense',
+        sourceId: newExp.id,
+        exchangeRate: newExp.exchangeRate,
+        lines: [
+          {
+            accountId: expAcc.id,
+            accountCode: expAcc.code,
+            accountName: expAcc.name,
+            description: newExp.notes || 'مصروف تشغيلي',
+            debit: newExp.amount,
+            credit: 0,
+          },
+          {
+            accountId: creditAcc.id,
+            accountCode: creditAcc.code,
+            accountName: creditAcc.name,
+            description: partnerObj
+              ? `تمويل بواسطة الشريك ${partnerObj.name}`
+              : newExp.status === 'paid'
+              ? 'تسديد من خزينة الشركة'
+              : `التزام مستحق للمورد ${newExp.vendorName}`,
+            debit: 0,
+            credit: newExp.amount,
+            contactId: !partnerObj && newExp.status !== 'paid' ? newExp.vendorId : undefined,
+            partnerId,
+          },
+        ],
+      });
     }
   };
 
+  // Phase 5.3: Update Expense via reversal + new entry
   const updateExpense = (updatedExp: ExpenseBill) => {
     setExpenses(prev => prev.map(e => e.id === updatedExp.id ? updatedExp : e));
     syncRowToCloud('accounting_expenses', {
@@ -1812,26 +2540,31 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       updated_at: new Date().toISOString(),
     });
 
-    // Also update corresponding journal entry if exists
-    const jeIndex = journalEntries.findIndex(j => j.reference === updatedExp.billNumber || j.entryNumber === `JE-${updatedExp.billNumber}`);
-    const expAcc = accounts.find(a => a.id === updatedExp.accountId) || accounts.find(a => a.category === 'expense');
-    const paymentAcc = updatedExp.paymentMethod === 'cash' 
-      ? (accounts.find(a => a.code === '1110') || accounts.find(a => a.code === '1120'))
-      : updatedExp.paymentMethod === 'sham_cash'
-      ? (accounts.find(a => a.code === '1125') || accounts.find(a => a.name.includes('شام كاش')) || accounts.find(a => a.code === '1110'))
-      : (accounts.find(a => a.code === '1120') || accounts.find(a => a.code === '1110'));
-    const apAcc = accounts.find(a => a.code === '2110');
-    const creditAcc = updatedExp.status === 'paid' ? paymentAcc : apAcc;
+    reverseEntriesBySource(updatedExp.id, [updatedExp.billNumber, `JE-${updatedExp.billNumber}`], `تعديل المصروف ${updatedExp.billNumber}`);
 
-    if (jeIndex !== -1 && expAcc && creditAcc) {
-      const existingJE = journalEntries[jeIndex];
-      const payerLabel = updatedExp.paidBy === 'amjad' ? 'بواسطة أمجد' : updatedExp.paidBy === 'nour' ? 'بواسطة نور' : 'شركة ABC';
-      const updatedJE: JournalEntry = {
-        ...existingJE,
+    const expAcc = accounts.find(a => a.id === updatedExp.accountId) || accounts.find(a => a.category === 'expense');
+    const paidBy = updatedExp.paidBy || 'abc';
+    const partnersList = companySettings.partners || initialCompanySettings.partners || [];
+    const partnerObj = partnersList.find(p => p.id === paidBy);
+
+    if (expAcc) {
+      const { account: creditAcc, partnerId } = resolveFundingAccount({
+        payer: paidBy,
+        debitAccount: expAcc,
+        paymentMethod: updatedExp.paymentMethod,
+        isPaid: updatedExp.status === 'paid',
+      });
+      const payerLabel = partnerObj ? `بواسطة ${partnerObj.name}` : 'شركة ABC';
+      addJournalEntry({
+        entryNumber: `JE-${updatedExp.billNumber}-R${Date.now().toString().slice(-3)}`,
         date: updatedExp.date,
-        notes: `تسجيل مصروف: ${updatedExp.notes || updatedExp.vendorName} [${payerLabel}] (${updatedExp.currencySymbol || '$'})`,
-        currency: updatedExp.currency,
-        currencySymbol: updatedExp.currencySymbol,
+        reference: updatedExp.billNumber,
+        notes: `تعديل مصروف: ${updatedExp.notes || updatedExp.vendorName} [${payerLabel}] (${updatedExp.currencySymbol || '$'})`,
+        currency: updatedExp.currency || 'USD',
+        currencySymbol: updatedExp.currencySymbol || '$',
+        sourceType: 'expense',
+        sourceId: updatedExp.id,
+        exchangeRate: updatedExp.exchangeRate || globalExchangeRate,
         lines: [
           {
             accountId: expAcc.id,
@@ -1839,52 +2572,38 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             accountName: expAcc.name,
             description: updatedExp.notes || 'مصروف تشغيلي',
             debit: updatedExp.amount,
-            credit: 0
+            credit: 0,
           },
           {
             accountId: creditAcc.id,
             accountCode: creditAcc.code,
             accountName: creditAcc.name,
-            description: updatedExp.status === 'paid' 
-              ? (updatedExp.paidBy === 'amjad' ? 'تسديد من أمجد (حساب خاص)' : updatedExp.paidBy === 'nour' ? 'تسديد من نور (حساب خاص)' : 'تسديد من خزينة الشركة')
+            description: partnerObj
+              ? `تمويل بواسطة الشريك ${partnerObj.name}`
+              : updatedExp.status === 'paid'
+              ? 'تسديد من خزينة الشركة'
               : `التزام مستحق للمورد ${updatedExp.vendorName}`,
             debit: 0,
-            credit: updatedExp.amount
-          }
-        ]
-      };
-
-      setJournalEntries(prev => prev.map((j, idx) => idx === jeIndex ? updatedJE : j));
-      syncRowToCloud('accounting_journal', {
-        id: updatedJE.id,
-        entry_number: updatedJE.entryNumber,
-        date: updatedJE.date,
-        reference: updatedJE.reference,
-        notes: updatedJE.notes,
-        currency: updatedJE.currency || 'USD',
-        currency_symbol: updatedJE.currencySymbol || '$',
-        total_debit: updatedExp.amount,
-        total_credit: updatedExp.amount,
-        data: updatedJE,
-        updated_at: new Date().toISOString(),
+            credit: updatedExp.amount,
+            contactId: !partnerObj && updatedExp.status !== 'paid' ? updatedExp.vendorId : undefined,
+            partnerId,
+          },
+        ],
       });
     }
   };
 
+  // Phase 5.2: Delete Expense reverses linked journal entry instead of deleting it
   const deleteExpense = (id: string) => {
     const target = expenses.find(e => e.id === id);
+    if (target) {
+      reverseEntriesBySource(target.id, [target.billNumber, `JE-${target.billNumber}`], `حذف المصروف ${target.billNumber}`);
+    }
     setExpenses(prev => prev.filter(e => e.id !== id));
     deleteRowFromCloud('accounting_expenses', id);
-
-    if (target) {
-      const matchingJE = journalEntries.find(j => j.reference === target.billNumber || j.entryNumber === `JE-${target.billNumber}`);
-      if (matchingJE) {
-        setJournalEntries(prev => prev.filter(j => j.id !== matchingJE.id));
-        deleteRowFromCloud('accounting_journal', matchingJE.id);
-      }
-    }
   };
 
+  // Phase 5.3: Update Journal Entry via reversal + new entry
   const updateJournalEntry = (updated: JournalEntry): { success: boolean; error?: string } => {
     const totalDebit = updated.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
     const totalCredit = updated.lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
@@ -1892,26 +2611,24 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       return { success: false, error: 'القيد غير متوازن: مجموع المدين يجب أن يساوي مجموع الدائن.' };
     }
 
-    setJournalEntries(prev => prev.map(j => j.id === updated.id ? updated : j));
-    syncRowToCloud('accounting_journal', {
-      id: updated.id,
-      entry_number: updated.entryNumber,
+    reverseJournalEntry(updated.id, 'تعديل القيد اليدوي');
+    return addJournalEntry({
+      entryNumber: `${updated.entryNumber}-R`,
       date: updated.date,
       reference: updated.reference,
       notes: updated.notes,
       currency: updated.currency || 'USD',
-      currency_symbol: updated.currencySymbol || '$',
-      total_debit: totalDebit,
-      total_credit: totalCredit,
-      data: updated,
-      updated_at: new Date().toISOString(),
+      currencySymbol: updated.currencySymbol || '$',
+      lines: updated.lines,
+      sourceType: updated.sourceType || 'manual',
+      sourceId: updated.sourceId,
+      exchangeRate: updated.exchangeRate || globalExchangeRate,
     });
-    return { success: true };
   };
 
-  const deleteJournalEntry = (id: string) => {
-    setJournalEntries(prev => prev.filter(j => j.id !== id));
-    deleteRowFromCloud('accounting_journal', id);
+  // Phase 5.2: Delete Journal Entry uses reversal (never hard-delete)
+  const deleteJournalEntry = (id: string, reason = 'إلغاء قيد يدوي') => {
+    reverseJournalEntry(id, reason);
   };
 
   // Contacts
@@ -2182,6 +2899,15 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       importDataJSON,
       getAccountBalance,
       getContactBalance,
+      reverseJournalEntry,
+      resolveFundingAccount,
+      runMonthlyDepreciation,
+      depositPartnerCapital,
+      repayPartnerDebt,
+      recordPartnerDrawing,
+      convertPartnerDebtToCapital,
+      distributeProfits,
+      closeFiscalYear,
       metrics: {
         totalRevenue,
         totalExpenses,

@@ -11,7 +11,25 @@ export const initialCompanySettings: CompanySettings = {
   address: 'حمص - جورة الشياح - خلف مقهى الروضة',
   currency: 'دولار أمريكي',
   currencySymbol: '$',
-  logoUrl: DEFAULT_LOGO
+  logoUrl: DEFAULT_LOGO,
+  partners: [
+    {
+      id: 'amjad',
+      name: 'أمجد',
+      profitSharePercent: 70,
+      capitalAccountCode: '3110',
+      payableAccountCode: '2141',
+      drawingsAccountCode: '3310',
+    },
+    {
+      id: 'nour',
+      name: 'نور',
+      profitSharePercent: 30,
+      capitalAccountCode: '3120',
+      payableAccountCode: '2142',
+      drawingsAccountCode: '3320',
+    },
+  ],
 };
 
 export const initialAccounts: Account[] = [
@@ -29,21 +47,27 @@ export const initialAccounts: Account[] = [
   { id: 'acc_1230', code: '1230', name: 'أجهزة الكمبيوتر وشاشات التصميم', category: 'asset', type: 'debit', balance: 0, parentId: 'acc_1200' },
   { id: 'acc_1240', code: '1240', name: 'تجهيزات وديكور المحل والسقيفة والواجهة', category: 'asset', type: 'debit', balance: 0, parentId: 'acc_1200' },
   { id: 'acc_1250', code: '1250', name: 'أثاث ومفروشات ومكيفات وتجهيزات كهربائية', category: 'asset', type: 'debit', balance: 0, parentId: 'acc_1200' },
+  { id: 'acc_1290', code: '1290', name: 'مجمع الإهلاك', category: 'asset', type: 'credit', balance: 0, parentId: 'acc_1200', isSystem: true },
 
   // 2000 - الخصوم (Liabilities)
   { id: 'acc_2000', code: '2000', name: 'الخصوم', category: 'liability', type: 'credit', balance: 0, isSystem: true },
   { id: 'acc_2100', code: '2100', name: 'الخصوم المتداولة', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2000', isSystem: true },
-  { id: 'acc_2110', code: '2110', name: 'الموردون (الدائنون)', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2100' },
+  { id: 'acc_2110', code: '2110', name: 'الموردون (الدائنون)', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2100', isSystem: true },
   { id: 'acc_2120', code: '2120', name: 'ضريبة القيمة المضافة المستحقة', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2100' },
   { id: 'acc_2130', code: '2130', name: 'مصروفات ورواتب مستحقة', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2100' },
+  { id: 'acc_2140', code: '2140', name: 'مستحقات الشركاء (ديون المحل للشركاء)', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2100', isSystem: true },
+  { id: 'acc_2141', code: '2141', name: 'مستحقات الشريك أمجد', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2140', partnerId: 'amjad', hiddenInUI: true, isSystem: true },
+  { id: 'acc_2142', code: '2142', name: 'مستحقات الشريك نور', category: 'liability', type: 'credit', balance: 0, parentId: 'acc_2140', partnerId: 'nour', hiddenInUI: true, isSystem: true },
 
   // 3000 - حقوق الملكية (Equity)
   { id: 'acc_3000', code: '3000', name: 'حقوق الملكية', category: 'equity', type: 'credit', balance: 0, isSystem: true },
-  { id: 'acc_3100', code: '3100', name: 'رأس المال المدفوع', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000', isSystem: true },
-  { id: 'acc_3110', code: '3110', name: 'رأس مال الشريك أمجد', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100' },
-  { id: 'acc_3120', code: '3120', name: 'رأس مال الشريك نور', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100' },
-  { id: 'acc_3200', code: '3200', name: 'الأرباح المبقاة (المرحلة)', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000' },
-  { id: 'acc_3300', code: '3300', name: 'مسحوبات الشركاء الشخصية', category: 'equity', type: 'debit', balance: 0, parentId: 'acc_3000' },
+  { id: 'acc_3100', code: '3100', name: 'رأس مال الشركاء', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000', isSystem: true },
+  { id: 'acc_3110', code: '3110', name: 'رأس مال الشريك أمجد', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100', partnerId: 'amjad', hiddenInUI: true, isSystem: true },
+  { id: 'acc_3120', code: '3120', name: 'رأس مال الشريك نور', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3100', partnerId: 'nour', hiddenInUI: true, isSystem: true },
+  { id: 'acc_3200', code: '3200', name: 'الأرباح المبقاة (المرحلة)', category: 'equity', type: 'credit', balance: 0, parentId: 'acc_3000', isSystem: true },
+  { id: 'acc_3300', code: '3300', name: 'مسحوبات الشركاء', category: 'equity', type: 'debit', balance: 0, parentId: 'acc_3000', isSystem: true },
+  { id: 'acc_3310', code: '3310', name: 'مسحوبات أمجد', category: 'equity', type: 'debit', balance: 0, parentId: 'acc_3300', partnerId: 'amjad', hiddenInUI: true, isSystem: true },
+  { id: 'acc_3320', code: '3320', name: 'مسحوبات نور', category: 'equity', type: 'debit', balance: 0, parentId: 'acc_3300', partnerId: 'nour', hiddenInUI: true, isSystem: true },
 
   // 4000 - الإيرادات (Revenues)
   { id: 'acc_4000', code: '4000', name: 'الإيرادات', category: 'revenue', type: 'credit', balance: 0, isSystem: true },
@@ -55,6 +79,7 @@ export const initialAccounts: Account[] = [
 
   // 5000 - المصروفات (Expenses)
   { id: 'acc_5000', code: '5000', name: 'المصروفات', category: 'expense', type: 'debit', balance: 0, isSystem: true },
+  { id: 'acc_5050', code: '5050', name: 'تكلفة البضاعة المباعة (COGS)', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000', isSystem: true },
   { id: 'acc_5110', code: '5110', name: 'أحبار ومواد طباعة استهلاكية (Inks & Consumables)', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5120', code: '5120', name: 'بودرة وأفلام طباعة ورولات ونقل حراري', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5130', code: '5130', name: 'صيانة ماكينات وطابعات ومكابس وقطع غيار', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
@@ -64,12 +89,13 @@ export const initialAccounts: Account[] = [
   { id: 'acc_5300', code: '5300', name: 'إيجار المحل والورشة والمستودع', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5410', code: '5410', name: 'كهرباء واشتراك مولدة وساعات طاقة', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5420', code: '5420', name: 'اتصالات وإنترنت وهواتف', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
-  { id: 'acc_5430', code: '5430', name: 'ديكور وتجهيزات المحل وحدادة وسحابات وصيانة مرافق', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
+  { id: 'acc_5430', code: '5430', name: 'صيانة وإصلاحات المحل والمرافق', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5500', code: '5500', name: 'مصاريف تسويق ودعاية وترويج', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5600', code: '5600', name: 'ضيافة ونظافة ونثريات يومية للمحل', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5700', code: '5700', name: 'شحن ونقل وتوصيل وتخليص ومواصلات', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
   { id: 'acc_5800', code: '5800', name: 'مواد تعبئة وتغليف وكرتون ولاصق', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
-  { id: 'acc_5900', code: '5900', name: 'اشتراكات برامج تصميم وتراخيص (Adobe / RIP)', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' }
+  { id: 'acc_5900', code: '5900', name: 'اشتراكات برامج تصميم وتراخيص (Adobe / RIP)', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000' },
+  { id: 'acc_5950', code: '5950', name: 'مصروف الإهلاك', category: 'expense', type: 'debit', balance: 0, parentId: 'acc_5000', isSystem: true }
 ];
 
 export const initialContacts: Contact[] = [

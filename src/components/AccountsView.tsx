@@ -8,6 +8,7 @@ export const AccountsView: React.FC = () => {
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [showDetails, setShowDetails] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
   // Form state
@@ -19,6 +20,7 @@ export const AccountsView: React.FC = () => {
   const [balance, setBalance] = useState('0');
 
   const filteredAccounts = accounts.filter(acc => {
+    if (!showDetails && acc.hiddenInUI) return false;
     const matchesCat = activeCategory === 'all' || acc.category === activeCategory;
     const matchesSearch = acc.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                           acc.code.includes(searchTerm);
@@ -63,7 +65,11 @@ export const AccountsView: React.FC = () => {
           <h2>دليل الحسابات (شجرة الحسابات)</h2>
           <p>تنظيم وتبويب الحسابات المالية وفقاً للمعايير المحاسبية المعتمدة</p>
         </div>
-        <div className="header-actions">
+        <div className="header-actions" style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', color: 'var(--text-muted)' }}>
+            <input type="checkbox" checked={showDetails} onChange={e => setShowDetails(e.target.checked)} />
+            إظهار تفاصيل الشركاء
+          </label>
           <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
             <span>+</span> إضافة حساب جديد
           </button>

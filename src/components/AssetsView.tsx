@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { useAccounting } from '../context/AccountingContext';
-import type { Asset, Currency, ProductionSource } from '../types/accounting';
+import type { Asset, Currency, ProductionSource, ExpensePayer } from '../types/accounting';
 
 interface AssetsViewProps {
   onNavigateToSalesWithSource?: (source: ProductionSource) => void;
 }
 
 export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSource }) => {
-  const { assets, invoices, addAsset, updateAsset, deleteAsset } = useAccounting();
+  const { assets, invoices, journalEntries, companySettings, addAsset, updateAsset, deleteAsset, runMonthlyDepreciation } = useAccounting();
+  const partners = companySettings.partners || [
+    { id: 'amjad' as const, name: 'أمجد', profitSharePercent: 70, capitalAccountCode: '3110', payableAccountCode: '2141', drawingsAccountCode: '3310' },
+    { id: 'nour' as const, name: 'نور', profitSharePercent: 30, capitalAccountCode: '3120', payableAccountCode: '2142', drawingsAccountCode: '3320' },
+  ];
+  const [depNotice, setDepNotice] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
@@ -28,6 +33,11 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
   const [description, setDescription] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [notes, setNotes] = useState('');
+  const [paidBy, setPaidBy] = useState<ExpensePayer>('abc');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bank' | 'sham_cash' | 'credit'>('cash');
+  const [usefulLifeMonths, setUsefulLifeMonths] = useState('60');
+  const [salvageValue, setSalvageValue] = useState('0');
+  const [depreciationStartDate, setDepreciationStartDate] = useState(() => new Date().toISOString().split('T')[0]);
 
   const openAddModal = () => {
     setEditingAsset(null);
@@ -37,13 +47,19 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
     setProductionSourceKey('dtf');
     setPurchasePrice('');
     setCurrency('USD');
-    setPurchaseDate(new Date().toISOString().split('T')[0]);
+    const today = new Date().toISOString().split('T')[0];
+    setPurchaseDate(today);
     setSupplier('مطبعة الفؤاد للطباعة والإعلان');
     setInvoiceRef('');
     setStatus('active');
     setDescription('');
     setSerialNumber('');
     setNotes('');
+    setPaidBy('abc');
+    setPaymentMethod('cash');
+    setUsefulLifeMonths('60');
+    setSalvageValue('0');
+    setDepreciationStartDate(today);
     setIsModalOpen(true);
   };
 
@@ -62,6 +78,11 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
     setDescription(ast.description || '');
     setSerialNumber(ast.serialNumber || '');
     setNotes(ast.notes || '');
+    setPaidBy(ast.paidBy || 'abc');
+    setPaymentMethod(ast.paymentMethod || 'cash');
+    setUsefulLifeMonths(String(ast.usefulLifeMonths || 60));
+    setSalvageValue(String(ast.salvageValue ?? 0));
+    setDepreciationStartDate(ast.depreciationStartDate || ast.purchaseDate || new Date().toISOString().split('T')[0]);
     setIsModalOpen(true);
   };
 
@@ -75,6 +96,8 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
 
     const priceNum = parseFloat(purchasePrice) || 0;
     const currSym = currency === 'SYP' ? 'ل.س' : '$';
+    const lifeNum = parseInt(usefulLifeMonths, 10) || 60;
+    const salvageNum = parseFloat(salvageValue) || 0;
 
     if (editingAsset) {
       updateAsset({
@@ -92,7 +115,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
         status,
         description: description.trim(),
         serialNumber: serialNumber.trim(),
-        notes: notes.trim()
+        notes: notes.trim(),
+        paidBy,
+        paymentMethod,
+        usefulLifeMonths: lifeNum,
+        salvageValue: salvageNum,
+        depreciationStartDate,
       });
     } else {
       addAsset({
@@ -109,7 +137,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
         status,
         description: description.trim(),
         serialNumber: serialNumber.trim(),
-        notes: notes.trim()
+        notes: notes.trim(),
+        paidBy,
+        paymentMethod,
+        usefulLifeMonths: lifeNum,
+        salvageValue: salvageNum,
+        depreciationStartDate,
       });
     }
 
@@ -179,12 +212,29 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
           <h2>الأصول الثابتة والماكينات (Fixed Assets & Machines)</h2>
           <p>إدارة الماكينات والطابعات والمكابس الحرارية وإحصاء عدد مرات الطباعة والتشغيل عليها ومتابعة استرداد قيمتها</p>
         </div>
-        <div className="header-actions">
+        <div className="header-actions" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-outline"
+            onClick={() => {
+              const res = runMonthlyDepreciation();
+              setDepNotice(res.message);
+              setTimeout(() => setDepNotice(null), 5000);
+            }}
+            style={{ fontWeight: 800, borderColor: '#0284c7', color: '#0369a1' }}
+          >
+            <span>📉</span> احتساب إهلاك الشهر
+          </button>
           <button className="btn btn-primary" onClick={openAddModal} style={{ fontWeight: 800 }}>
             <span>➕</span> تسجيل أصل أو ماكينة جديدة
           </button>
         </div>
       </div>
+
+      {depNotice && (
+        <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', color: '#1e40af', fontWeight: 800 }}>
+          {depNotice}
+        </div>
+      )}
 
       {/* KPI Stats Grid */}
       <div className="stats-grid" style={{ marginBottom: '1.5rem', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
@@ -485,8 +535,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
                 <th style={{ width: '130px', textAlign: 'center' }}>الفئة</th>
                 <th>المورد / مصدر الشراء</th>
                 <th style={{ width: '100px' }}>تاريخ الشراء</th>
-                <th style={{ textAlign: 'left', width: '120px' }}>سعر الشراء</th>
-                <th style={{ textAlign: 'center', width: '110px' }}>مرات الطباعة</th>
+                <th style={{ textAlign: 'left', width: '110px' }}>سعر الشراء</th>
+                <th style={{ textAlign: 'left', width: '110px' }}>الإهلاك المتراكم</th>
+                <th style={{ textAlign: 'left', width: '110px' }}>القيمة الدفترية</th>
+                <th style={{ textAlign: 'center', width: '100px' }}>مرات الطباعة</th>
                 <th style={{ textAlign: 'center', width: '100px' }}>الحالة</th>
                 <th style={{ textAlign: 'center', width: '110px' }}>إجراءات</th>
               </tr>
@@ -503,6 +555,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
                   const perf = getAssetPerformance(ast);
                   const isSyp = ast.currency === 'SYP';
                   const sym = ast.currencySymbol || (isSyp ? 'ل.س' : '$');
+                  const accDep = journalEntries
+                    .filter(j => j.sourceType === 'depreciation' && j.sourceId?.startsWith(`${ast.id}_`) && j.status !== 'reversed')
+                    .reduce((s, j) => s + j.lines.reduce((ls, l) => ls + (Number(l.debit) || 0), 0), 0);
+                  const bookVal = Math.max(0, (Number(ast.purchasePrice) || 0) - accDep);
 
                   return (
                     <tr key={ast.id}>
@@ -527,6 +583,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
                       <td style={{ fontSize: '0.85rem' }}>{ast.purchaseDate}</td>
                       <td style={{ textAlign: 'left', fontWeight: 800 }}>
                         {sym} {ast.purchasePrice.toLocaleString()}
+                      </td>
+                      <td style={{ textAlign: 'left', color: '#b45309', fontWeight: 700 }}>
+                        {sym} {accDep.toLocaleString()}
+                      </td>
+                      <td style={{ textAlign: 'left', color: '#15803d', fontWeight: 800 }}>
+                        {sym} {bookVal.toLocaleString()}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span className="badge" style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.8rem' }}>
@@ -692,6 +754,27 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
                       value={purchaseDate} 
                       onChange={(e) => setPurchaseDate(e.target.value)} 
                     />
+                  </div>
+                </div>
+
+                {/* Partner / Funding Source + Depreciation */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">💳 مين دفع ثمن الأصل؟ *</label>
+                    <select className="form-select" value={paidBy} onChange={e => setPaidBy(e.target.value as ExpensePayer)}>
+                      <option value="abc">🏢 صندوق المحل (شركة ABC)</option>
+                      {partners.map(p => (
+                        <option key={p.id} value={p.id}>👤 الشريك {p.name} (يُسجل كرأس مال)</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">العمر الإنتاجي (بالأشهر)</label>
+                    <input type="number" min="1" className="form-input" value={usefulLifeMonths} onChange={e => setUsefulLifeMonths(e.target.value)} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">القيمة المتبقية (الخردة)</label>
+                    <input type="number" min="0" step="any" className="form-input" value={salvageValue} onChange={e => setSalvageValue(e.target.value)} />
                   </div>
                 </div>
 
