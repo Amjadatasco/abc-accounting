@@ -75,8 +75,8 @@ export const DTFCalculatorTab: React.FC<DTFCalculatorTabProps> = ({
     const prepH = prepTimeMin / 60;
     const totalShopH = prepH + printH;
 
-    // 5. Electricity (170 SYP / kWh)
-    const elecUSD = 170 / effectiveRate;
+    // 5. Electricity (Homs: 1.7 New SYP / kWh)
+    const elecUSD = 1.7 / effectiveRate;
     const elecPrinter = ((printerWatts / 1000 * printH) + (300 / 1000 * prepH * 0.5)) * elecUSD;
     const elecOven = ((ovenWatts / 1000 * ovenH) + (300 / 1000 * prepH * 0.5)) * elecUSD;
     const elecTotal = elecPrinter + elecOven;
@@ -405,30 +405,25 @@ export const DTFCalculatorTab: React.FC<DTFCalculatorTabProps> = ({
 
       {/* RIGHT: Results & Actions */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Level 1: Pure Direct Materials */}
-        <div style={{ background: '#ecfdf5', border: '1.5px solid #10b981', borderRadius: '12px', padding: '16px', boxShadow: '0 2px 8px rgba(16,185,129,0.08)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: '#047857', fontWeight: 800, fontSize: '0.88rem' }}>🧪 رأس مال الخامات المباشرة فقط:</span>
-            <span style={{ color: '#065f46', fontSize: '1.25rem', fontWeight: 900 }}>$ {calculations.directCostPerLinearM.toFixed(2)} / م جر</span>
+        {/* Single Unified Total Capital Box (All-Inclusive) */}
+        <div style={{ background: '#ecfdf5', border: '2px solid #10b981', borderRadius: '12px', padding: '18px', boxShadow: '0 2px 10px rgba(16,185,129,0.12)', textAlign: 'center' }}>
+          <div style={{ color: '#047857', fontWeight: 800, fontSize: '0.92rem', marginBottom: '4px' }}>
+            💰 إجمالي رأس المال ({calculations.meters} متر جر - محسوب فيه كل شيء)
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', fontSize: '0.78rem', color: '#059669' }}>
-            <span>إجمالي خامات الطلبية ({calculations.meters} متر):</span>
-            <span style={{ fontWeight: 800 }}>$ {calculations.directMaterials.toFixed(2)} ({Math.round(calculations.directMaterials * effectiveRate).toLocaleString()} ل.س)</span>
+          <div style={{ color: '#065f46', fontSize: '1.85rem', fontWeight: 900, lineHeight: 1.15 }}>
+            $ {calculations.totalCostUsd.toFixed(2)}
           </div>
-          <div style={{ fontSize: '0.72rem', color: '#059669', marginTop: '4px', borderTop: '1px dashed #6ee7b7', paddingTop: '4px' }}>
-            يشمل: فيلم 0.60$ + بودرة + أحبار CMYK وأبيض + كهرباء + استهلاك الرؤوس
+          <div style={{ color: '#059669', fontSize: '1rem', fontWeight: 800, marginTop: '4px' }}>
+            {calculations.totalCostSyp.toLocaleString(undefined, { maximumFractionDigits: 1 })} ل.س جديدة
           </div>
-        </div>
-
-        {/* Level 2: Total Cost with Overhead */}
-        <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: '#c2410c', fontWeight: 900, fontSize: '0.88rem' }}>🏢 التكلفة الكلية الشاملة (عليك):</span>
-            <span style={{ color: '#c2410c', fontSize: '1.25rem', fontWeight: 900 }}>$ {calculations.costPerLinearM.toFixed(2)} / م جر</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', fontSize: '0.78rem', color: '#9a3412' }}>
-            <span>إجمالي تكلفة الطلبية شاملة إيجار المحل والموظف:</span>
-            <span style={{ fontWeight: 800 }}>$ {calculations.totalCostUsd.toFixed(2)} ({Math.round(calculations.totalCostSyp).toLocaleString()} ل.س)</span>
+          <div style={{ marginTop: '12px', borderTop: '1.5px dashed #6ee7b7', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#047857' }}>
+            <span style={{ fontWeight: 800 }}>📌 رأس مال المتر الجر الواحد:</span>
+            <div style={{ textAlign: 'left' }}>
+              <strong style={{ fontSize: '1.05rem', color: '#065f46' }}>$ {calculations.costPerLinearM.toFixed(2)} / م</strong>
+              <span style={{ fontSize: '0.8rem', color: '#059669', marginRight: '8px', fontWeight: 700 }}>
+                ({(calculations.costPerLinearM * effectiveRate).toLocaleString(undefined, { maximumFractionDigits: 1 })} ل.س جديدة)
+              </span>
+            </div>
           </div>
         </div>
 

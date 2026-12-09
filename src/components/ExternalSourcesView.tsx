@@ -29,7 +29,9 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
     globalExchangeRate 
   } = useAccounting();
 
-  const effectiveRate = globalExchangeRate < 500 ? globalExchangeRate * 100 : globalExchangeRate;
+  // New Syrian Pound (ليرة سورية جديدة): normalize if an old rate >= 500 was entered
+  const effectiveRate = globalExchangeRate >= 500 ? globalExchangeRate / 100 : globalExchangeRate;
+  const [calcCurrency, setCalcCurrency] = useState<'USD' | 'SYP'>('USD');
 
   // Active Sub-Tab: DTF | UV | Flex | Vinyl | LED | Orders
   const [activeSubTab, setActiveSubTab] = useState<'dtf' | 'uv' | 'flex' | 'vinyl' | 'led' | 'orders'>('dtf');
@@ -385,9 +387,14 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
 
     const today = new Date().toISOString().split('T')[0];
     const itemDesc = calc.desc + (orderNotes ? ` - ملاحظات: ${orderNotes}` : '');
-    const unitPrice = calc.salePriceUsd;
-    const totalAmount = calc.salePriceUsd;
-    const extCost = calc.totalCostUsd || calc.directMaterials || 0;
+    const isSyp = calcCurrency === 'SYP';
+    const currCode = isSyp ? 'SYP' : 'USD';
+    const currSym = isSyp ? 'ل.س' : '$';
+    const baseSaleUsd = calc.salePriceUsd;
+    const baseExtCostUsd = calc.totalCostUsd || calc.directMaterials || 0;
+    const unitPrice = isSyp ? Number((baseSaleUsd * effectiveRate).toFixed(2)) : Number(baseSaleUsd.toFixed(2));
+    const totalAmount = unitPrice;
+    const extCost = isSyp ? Number((baseExtCostUsd * effectiveRate).toFixed(2)) : Number(baseExtCostUsd.toFixed(2));
 
     // Check / Add Contact if new
     const existingContact = contacts.find(c => c.name.toLowerCase() === custName.toLowerCase());
@@ -398,7 +405,7 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         phone: customerPhone.trim(),
         type: 'customer',
         balance: 0,
-        currency: 'USD'
+        currency: currCode
       });
     }
 
@@ -412,8 +419,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         customerName: custName,
         date: today,
         dueDate: today,
-        currency: 'USD',
-        currencySymbol: '$',
+        currency: currCode,
+        currencySymbol: currSym,
         exchangeRate: effectiveRate,
         saleType: prodSource === 'external' ? 'external' : 'service',
         productionSource: prodSource,
@@ -454,8 +461,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
           amount: extCost,
           taxAmount: 0,
           date: today,
-          currency: 'USD',
-          currencySymbol: '$',
+          currency: currCode,
+          currencySymbol: currSym,
           exchangeRate: effectiveRate,
           paymentMethod: 'cash',
           status: 'paid',
@@ -475,8 +482,8 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
         customerPhone: customerPhone.trim(),
         date: today,
         validUntil: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        currency: 'USD',
-        currencySymbol: '$',
+        currency: currCode,
+        currencySymbol: currSym,
         exchangeRate: effectiveRate,
         status: 'draft',
         items: [
@@ -514,14 +521,48 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
                 حاسبة تكاليف الطباعة والتنفيذ (DTF • UV • فلكس • فينيل • شاشات ليد)
               </h1>
               <p className="view-subtitle" style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.85rem' }}>
-                حاسبة دقيقة وشاملة لورشة حلب: ماكينات DTF و UV والطباعة الخارجية (فلكس 190، فينيل لاصق، وشاشات ليد) مع الربط المحاسبي الكامل
+                حاسبة دقيقة وشاملة لورشة حمص: ماكينات DTF و UV والطباعة الخارجية (فلكس 190، فينيل لاصق، وشاشات ليد) • الليرة السورية الجديدة
               </p>
             </div>
           </div>
         </div>
 
-        {/* Navigation Shortcut (Global Exchange Rate is controlled from top bar) */}
-        <div className="flex ai-center gap-12">
+        {/* Currency Switcher (USD / New SYP) & Navigation Shortcut */}
+        <div className="flex ai-center gap-12" style={{ flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', background: '#f1f5f9', padding: '4px', borderRadius: '10px', border: '1px solid #cbd5e1', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={() => setCalcCurrency('USD')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                fontWeight: 800,
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                background: calcCurrency === 'USD' ? '#059669' : 'transparent',
+                color: calcCurrency === 'USD' ? '#ffffff' : '#475569'
+              }}
+            >
+              💵 دولار ($)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalcCurrency('SYP')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                fontWeight: 800,
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                background: calcCurrency === 'SYP' ? '#2563eb' : 'transparent',
+                color: calcCurrency === 'SYP' ? '#ffffff' : '#475569'
+              }}
+            >
+              🇸🇾 ليرة سورية جديدة
+            </button>
+          </div>
           {onNavigateToSalesWithSource && (
             <button
               className="btn btn-outline btn-sm"
@@ -2088,18 +2129,63 @@ export const ExternalSourcesView: React.FC<ExternalSourcesViewProps> = ({
 
             <form onSubmit={handleExecuteAction}>
               {/* Order summary pill */}
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', marginBottom: '16px' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>تفاصيل الصنف:</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
-                  {actionSourceType === 'flex' ? flexCalculations.desc : ledCalculations.desc}
-                </div>
-                <div className="flex jb mt-8" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '8px', fontSize: '0.85rem' }}>
-                  <span style={{ color: '#64748b' }}>إجمالي الفاتورة للزبون:</span>
-                  <strong style={{ color: '#ea580c', fontSize: '1rem' }}>
-                    $ {(actionSourceType === 'flex' ? flexCalculations.salePriceUsd : ledCalculations.salePriceUsd).toFixed(2)}
-                  </strong>
-                </div>
-              </div>
+              {(() => {
+                const modalCalc = currentCalcData || (actionSourceType === 'flex' ? flexCalculations : ledCalculations);
+                const totalUsd = modalCalc?.salePriceUsd || 0;
+                const totalSyp = totalUsd * effectiveRate;
+                return (
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', marginBottom: '16px' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>تفاصيل الصنف:</div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
+                      {modalCalc?.desc}
+                    </div>
+                    <div className="flex jb mt-8" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '8px', fontSize: '0.85rem', alignItems: 'center' }}>
+                      <span style={{ color: '#64748b' }}>إجمالي الفاتورة للزبون:</span>
+                      <strong style={{ color: calcCurrency === 'SYP' ? '#2563eb' : '#ea580c', fontSize: '1.05rem' }}>
+                        {calcCurrency === 'SYP'
+                          ? `${totalSyp.toLocaleString(undefined, { maximumFractionDigits: 1 })} ل.س جديدة`
+                          : `$ ${totalUsd.toFixed(2)}`}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setCalcCurrency('USD')}
+                        style={{
+                          flex: 1,
+                          padding: '6px',
+                          borderRadius: '6px',
+                          border: calcCurrency === 'USD' ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                          background: calcCurrency === 'USD' ? '#ecfdf5' : '#ffffff',
+                          color: calcCurrency === 'USD' ? '#047857' : '#64748b',
+                          fontWeight: 800,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        💵 إصدار بالدولار ($)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalcCurrency('SYP')}
+                        style={{
+                          flex: 1,
+                          padding: '6px',
+                          borderRadius: '6px',
+                          border: calcCurrency === 'SYP' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                          background: calcCurrency === 'SYP' ? '#eff6ff' : '#ffffff',
+                          color: calcCurrency === 'SYP' ? '#1d4ed8' : '#64748b',
+                          fontWeight: 800,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        🇸🇾 إصدار بالليرة السورية الجديدة
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Customer Name */}
               <div style={{ marginBottom: '14px' }}>

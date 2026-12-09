@@ -14,6 +14,7 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
   const [widthCm, setWidthCm] = useState<number>(60);
   const [heightCm, setHeightCm] = useState<number>(90);
   const [quantity, setQuantity] = useState<number>(1);
+  const [blankPricePerPc, setBlankPricePerPc] = useState<number>(0); // Optional: 0 if customer provides item
   const [cmykCov, setCmykCov] = useState<number>(70);
   const [whiteCov, setWhiteCov] = useState<number>(0);
   const [varnishCov, setVarnishCov] = useState<number>(0);
@@ -30,7 +31,7 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
   const [prepTimeMin, setPrepTimeMin] = useState<number>(5); // 5 min
   const [watts, setWatts] = useState<number>(2450); // 2450W
   const [headPrice, setHeadPrice] = useState<number>(750); // 3x XP600 = $750
-  const [headLife, setHeadLife] = useState<number>(1500); // 1500 m²
+  const [headLife, setHeadLife] = useState<number>(1000); // 1000 m² (safe UV head life)
 
   // Quick Presets
   const applyPreset = (w: number, h: number, qty: number, desc: string, white: number = 0, varnish: number = 0) => {
@@ -63,16 +64,19 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
     const prepH = prepTimeMin / 60;
     const totalShopH = prepH + printH;
 
-    // Electricity (170 SYP / kWh)
-    const elecUSD = 170 / effectiveRate;
+    // Electricity (Homs: 1.7 New SYP / kWh)
+    const elecUSD = 1.7 / effectiveRate;
     const elecTotal = ((watts / 1000 * printH) + (300 / 1000 * prepH)) * elecUSD;
 
     // Heads wear & maintenance (3x XP600)
     const headWear = (totalM2 / headLife) * headPrice;
     const headCost = Math.max(0.05, headWear);
 
+    // Optional blank item cost (0 if customer provides item)
+    const blankTotal = Math.max(0, blankPricePerPc || 0) * qty;
+
     // Direct Raw Materials
-    const directMaterials = inkCMYK + inkWhite + inkVarnish + elecTotal + headCost;
+    const directMaterials = inkCMYK + inkWhite + inkVarnish + elecTotal + headCost + blankTotal;
     const directPerPc = directMaterials / qty;
     const directPerM2 = totalM2 > 0 ? (directMaterials / totalM2) : 0;
 
@@ -137,7 +141,7 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
   }, [
     widthCm, heightCm, quantity, cmykCov, whiteCov, varnishCov,
     profitPct, profitFixed, orderDesc, inkPriceCMYK, inkPriceWhite, inkPriceVarnish,
-    speed, prepTimeMin, watts, headPrice, headLife, effectiveRate
+    speed, prepTimeMin, watts, headPrice, headLife, effectiveRate, blankPricePerPc
   ]);
 
   return (
@@ -232,9 +236,30 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
           </div>
         </div>
 
-        <div style={{ background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', fontSize: '0.76rem', color: '#475569', marginBottom: '16px', display: 'flex', justifyContent: 'space-between' }}>
+        <div style={{ background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', fontSize: '0.76rem', color: '#475569', marginBottom: '12px', display: 'flex', justifyContent: 'space-between' }}>
           <span>مساحة القطعة: <strong>{((widthCm * heightCm) / 10000).toFixed(4)} م²</strong></span>
           <span>إجمالي المساحة ({quantity} قطعة): <strong style={{ color: '#7c3aed' }}>{calculations.totalM2.toFixed(4)} م²</strong></span>
+        </div>
+
+        {/* Optional Blank Item Cost */}
+        <div style={{ background: '#f5f3ff', padding: '10px 12px', borderRadius: '8px', border: '1px dashed #c4b5fd', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: '180px' }}>
+            <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#5b21b6', display: 'block' }}>
+              📦 سعر القطعة الخام ($ - اختياري)
+            </label>
+            <span style={{ fontSize: '0.7rem', color: '#6d28d9' }}>
+              أكريليك / كفر / درع (اتركه 0 إذا كانت القطعة من عند الزبون)
+            </span>
+          </div>
+          <input
+            type="number"
+            value={blankPricePerPc || ''}
+            placeholder="0"
+            min={0}
+            step={0.1}
+            onChange={(e) => setBlankPricePerPc(parseFloat(e.target.value) || 0)}
+            style={{ width: '110px', padding: '8px', borderRadius: '6px', border: '1.5px solid #8b5cf6', background: '#ffffff', color: '#5b21b6', fontWeight: 900, textAlign: 'center', fontSize: '0.95rem' }}
+          />
         </div>
 
         {/* Coverage Sliders */}
@@ -351,31 +376,25 @@ export const UVCalculatorTab: React.FC<UVCalculatorTabProps> = ({
 
       {/* RIGHT: Results & Actions */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Level 1: Pure Direct Materials */}
-        <div style={{ background: '#ecfdf5', border: '1.5px solid #10b981', borderRadius: '12px', padding: '16px', boxShadow: '0 2px 8px rgba(16,185,129,0.08)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: '#047857', fontWeight: 800, fontSize: '0.88rem' }}>🧪 رأس مال الخامات المباشرة فقط:</span>
-            <span style={{ color: '#065f46', fontSize: '1.25rem', fontWeight: 900 }}>$ {calculations.directPerPc.toFixed(3)} / قطعة</span>
+        {/* Single Unified Total Capital Box (All-Inclusive) */}
+        <div style={{ background: '#ecfdf5', border: '2px solid #10b981', borderRadius: '12px', padding: '18px', boxShadow: '0 2px 10px rgba(16,185,129,0.12)', textAlign: 'center' }}>
+          <div style={{ color: '#047857', fontWeight: 800, fontSize: '0.92rem', marginBottom: '4px' }}>
+            💰 إجمالي رأس المال ({calculations.quantity} قطعة - محسوب فيه كل شيء)
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', fontSize: '0.78rem', color: '#059669' }}>
-            <span>تكلفة الخامات المباشرة للمتر²:</span>
-            <span style={{ fontWeight: 800 }}>$ {calculations.directPerM2.toFixed(2)} / م²</span>
+          <div style={{ color: '#065f46', fontSize: '1.85rem', fontWeight: 900, lineHeight: 1.15 }}>
+            $ {calculations.totalCostUsd.toFixed(2)}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px', fontSize: '0.75rem', color: '#059669', borderTop: '1px dashed #6ee7b7', paddingTop: '4px' }}>
-            <span>إجمالي خامات الطلبية ({calculations.quantity} قطعة):</span>
-            <span style={{ fontWeight: 800 }}>$ {calculations.directMaterials.toFixed(2)} ({Math.round(calculations.directMaterials * effectiveRate).toLocaleString()} ل.س)</span>
+          <div style={{ color: '#059669', fontSize: '1rem', fontWeight: 800, marginTop: '4px' }}>
+            {calculations.totalCostSyp.toLocaleString(undefined, { maximumFractionDigits: 1 })} ل.س جديدة
           </div>
-        </div>
-
-        {/* Level 2: Total Cost with Overhead */}
-        <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: '#c2410c', fontWeight: 900, fontSize: '0.88rem' }}>🏢 التكلفة الكلية للقطعة (عليك):</span>
-            <span style={{ color: '#c2410c', fontSize: '1.25rem', fontWeight: 900 }}>$ {calculations.costPerPc.toFixed(3)} / قطعة</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', fontSize: '0.78rem', color: '#9a3412' }}>
-            <span>إجمالي التكلفة الشاملة للطلبية مع الإيجار:</span>
-            <span style={{ fontWeight: 800 }}>$ {calculations.totalCostUsd.toFixed(2)} ({Math.round(calculations.totalCostSyp).toLocaleString()} ل.س)</span>
+          <div style={{ marginTop: '12px', borderTop: '1.5px dashed #6ee7b7', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#047857' }}>
+            <span style={{ fontWeight: 800 }}>📌 رأس مال القطعة الواحدة:</span>
+            <div style={{ textAlign: 'left' }}>
+              <strong style={{ fontSize: '1.05rem', color: '#065f46' }}>$ {calculations.costPerPc.toFixed(3)}</strong>
+              <span style={{ fontSize: '0.8rem', color: '#059669', marginRight: '8px', fontWeight: 700 }}>
+                ({(calculations.costPerPc * effectiveRate).toLocaleString(undefined, { maximumFractionDigits: 1 })} ل.س جديدة)
+              </span>
+            </div>
           </div>
         </div>
 
