@@ -3,6 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Invoice, Currency, ProductionSource } from '../types/accounting';
 import { PRODUCTION_SOURCES, getProductionSourceDetails } from '../types/accounting';
 import { InvoicePrintModal } from './InvoicePrintModal';
+import { PartnerPersonalUseModal } from './PartnerPersonalUseModal';
 
 interface SalesViewProps {
   onOpenNewInvoiceModal?: () => void;
@@ -23,6 +24,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
   const [filterStartDate, setFilterStartDate] = useState('');
   const [filterEndDate, setFilterEndDate] = useState('');
   const [printingInvoice, setPrintingInvoice] = useState<Invoice | null>(null);
+  const [isPersonalUseOpen, setIsPersonalUseOpen] = useState(false);
 
   // New Sale Form
   const [saleType, setSaleType] = useState<'service' | 'product' | 'external'>(initialSource === 'external' ? 'external' : 'service');
@@ -564,6 +566,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
           <p>تسجيل مبيعات الخدمات والمنتجات اليومية بسهولة وسرعة مع إدارة التحصيل الفوري والآجل</p>
         </div>
         <div className="header-actions" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-outline"
+            onClick={() => setIsPersonalUseOpen(true)}
+            style={{ padding: '0.65rem 1.05rem', fontSize: '0.88rem', fontWeight: 800, borderColor: '#8b5cf6', color: '#6d28d9', backgroundColor: '#faf5ff' }}
+          >
+            <span>👤</span> سحب / طباعة شخصية لشريك
+          </button>
           <button 
             className="btn" 
             onClick={() => openNewSaleModal('external', 'external')}
@@ -2245,6 +2254,10 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
           onClose={() => setPrintingInvoice(null)} 
         />
       )}
+      <PartnerPersonalUseModal
+        isOpen={isPersonalUseOpen}
+        onClose={() => setIsPersonalUseOpen(false)}
+      />
     </div>
   );
 };

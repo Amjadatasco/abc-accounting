@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useAccounting } from '../context/AccountingContext';
 import type { Currency } from '../types/accounting';
+import { PartnerPersonalUseModal } from './PartnerPersonalUseModal';
 
 export const PartnersView: React.FC = () => {
   const {
@@ -33,6 +34,7 @@ export const PartnersView: React.FC = () => {
   const [closeYearInput, setCloseYearInput] = useState(() => String(new Date().getFullYear()));
   const [closeConfirmText, setCloseConfirmText] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isPersonalUseOpen, setIsPersonalUseOpen] = useState(false);
 
   const currSym = selectedCurrency === 'SYP' ? 'ل.س' : '$';
   const cashAccounts = accounts.filter(a => ['1110', '1120', '1125'].includes(a.code));
@@ -268,6 +270,7 @@ export const PartnersView: React.FC = () => {
           <button className="btn btn-primary" onClick={() => openModal('capital')}>💰 إيداع رأس مال</button>
           <button className="btn btn-outline" style={{ borderColor: '#0284c7', color: '#0369a1' }} onClick={() => openModal('repay')}>💸 تسديد للشريك</button>
           <button className="btn btn-outline" style={{ borderColor: '#f59e0b', color: '#b45309' }} onClick={() => openModal('drawing')}>🧾 مسحوبات شخصية</button>
+          <button className="btn btn-outline" style={{ borderColor: '#8b5cf6', color: '#6d28d9' }} onClick={() => setIsPersonalUseOpen(true)}>🛍️ سحب بضاعة / طباعة شخصية</button>
           <button className="btn btn-outline" onClick={() => openModal('convert')}>🔄 تحويل دين لرأس مال</button>
           <button className="btn btn-outline" style={{ borderColor: '#16a34a', color: '#15803d' }} onClick={() => openModal('distribute')}>📈 اعتماد توزيع أرباح</button>
           <button className="btn btn-outline" style={{ borderColor: '#dc2626', color: '#b91c1c' }} onClick={() => openModal('close_year')}>🔒 إقفال السنة</button>
@@ -541,6 +544,11 @@ export const PartnersView: React.FC = () => {
           </div>
         </div>
       )}
+      <PartnerPersonalUseModal
+        isOpen={isPersonalUseOpen}
+        onClose={() => setIsPersonalUseOpen(false)}
+        onSuccess={(msg) => setStatusMsg({ type: 'success', text: msg })}
+      />
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { useAccounting } from '../context/AccountingContext';
 import type { Product, Currency, ExpensePayer } from '../types/accounting';
 import { LandedCostCalculatorModal } from './LandedCostCalculatorModal';
 import { BatchProductModal } from './BatchProductModal';
+import { PartnerPersonalUseModal } from './PartnerPersonalUseModal';
 
 export const ProductsView: React.FC = () => {
   const { products, contacts, addProduct, addBatchProducts, updateProduct, updateProductPayer, deleteProduct, adjustProductStock, addContact } = useAccounting();
@@ -23,6 +24,7 @@ export const ProductsView: React.FC = () => {
   const [adjustType, setAdjustType] = useState<'add' | 'subtract'>('add');
   const [adjustQuantity, setAdjustQuantity] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
+  const [personalUseProductId, setPersonalUseProductId] = useState<string | null>(null);
 
   // Form State
   const [name, setName] = useState('');
@@ -919,6 +921,16 @@ export const ProductsView: React.FC = () => {
                             ➕/➖ وارد
                           </button>
 
+                          {/* Personal Use by Partner Button */}
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => setPersonalUseProductId(p.id)}
+                            title="سحب شخصي للشريك (أمجد / نور) بسعر رأس المال من الديون"
+                            style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', fontWeight: 700, borderColor: '#c4b5fd', color: '#6d28d9', backgroundColor: '#faf5ff' }}
+                          >
+                            👤 سحب شخصي
+                          </button>
+
                           {/* Edit Button */}
                           <button 
                             className="btn btn-sm btn-outline" 
@@ -1457,6 +1469,13 @@ export const ProductsView: React.FC = () => {
         onSaveBatch={(items) => {
           addBatchProducts(items);
         }}
+      />
+
+      <PartnerPersonalUseModal
+        isOpen={Boolean(personalUseProductId)}
+        onClose={() => setPersonalUseProductId(null)}
+        initialProductId={personalUseProductId || ''}
+        initialItemType="product"
       />
 
     </div>

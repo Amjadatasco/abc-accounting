@@ -10,6 +10,7 @@ import type {
   CompanySettings,
   PartnerConfig,
   Currency,
+  ProductionSource,
   Product,
   Asset,
   Quotation,
@@ -106,6 +107,17 @@ interface AccountingContextType {
   depositPartnerCapital: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; depositAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
   repayPartnerDebt: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; fundingAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
   recordPartnerDrawing: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; fundingAccountId: string; date: string; notes?: string }) => { success: boolean; error?: string };
+  recordPartnerPersonalUse: (params: {
+    partnerId: 'amjad' | 'nour';
+    itemType: 'product' | 'print';
+    productId?: string;
+    quantity: number;
+    amount: number;
+    currency: Currency;
+    productionSource?: ProductionSource;
+    date: string;
+    notes?: string;
+  }) => { success: boolean; error?: string };
   convertPartnerDebtToCapital: (params: { partnerId: 'amjad' | 'nour'; amount: number; currency: Currency; date: string; notes?: string }) => { success: boolean; error?: string };
   distributeProfits: (params: { currency: Currency; from?: string; to?: string; date: string; notes?: string }) => { success: boolean; error?: string };
   closeFiscalYear: (params: { year: string; currency: Currency; date: string }) => { success: boolean; error?: string };
@@ -1883,6 +1895,76 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   };
 
+  const recordPartnerPersonalUse: AccountingContextType['recordPartnerPersonalUse'] = ({
+    partnerId,
+    itemType,
+    productId,
+    quantity,
+    amount,
+    currency,
+    productionSource = 'dtf',
+    date,
+    notes,
+  }) => {
+    const partner = getPartnerConfig(partnerId);
+    const payAcc = accounts.find(a => a.code === partner.payableAccountCode);
+    if (!payAcc) return { success: false, error: `حساب مستحقات الشريك (${partner.payableAccountCode}) غير موجود` };
+
+    if (itemType === 'product') {
+      const prod = products.find(p => p.id === productId);
+      if (!prod) return { success: false, error: 'يرجى اختيار البضاعة من المخزون' };
+      const qty = Number(quantity) || 0;
+      if (qty <= 0) return { success: false, error: 'يرجى إدخال كمية صالحة أكبر من صفر' };
+      if ((Number(prod.quantity) || 0) < qty) {
+        return { success: false, error: `الكمية المتوفرة من (${prod.name}) هي ${prod.quantity} فقط` };
+      }
+      const invAcc = accounts.find(a => a.code === '1140');
+      if (!invAcc) return { success: false, error: 'حساب المخزون (1140) غير موجود' };
+      const effCurrency: Currency = prod.currency || currency;
+      const sym = effCurrency === 'SYP' ? 'ل.س' : '$';
+      const costAmount = amount > 0
+        ? Math.round(amount * 100) / 100
+        : Math.round((Number(prod.costPrice) || 0) * qty * 100) / 100;
+      if (costAmount <= 0) return { success: false, error: 'قيمة رأس مال القطعة صفر، يرجى التأكد من تكلفة البضاعة' };
+
+      adjustProductStock(prod.id, -qty, `سحب شخصي للشريك ${partner.name}: ${prod.name}`, false);
+      return addJournalEntry({
+        entryNumber: `JE-PDRW-${Date.now().toString().slice(-6)}`,
+        date,
+        notes: notes?.trim() || `سحب شخصي من المخزون (${partner.name}): ${prod.name} × ${qty} بسعر رأس المال`,
+        currency: effCurrency,
+        currencySymbol: sym,
+        sourceType: 'partner_drawing',
+        sourceId: partnerId,
+        lines: [
+          { accountId: payAcc.id, accountCode: payAcc.code, accountName: payAcc.name, description: `خصم سحب بضاعة من ديون ${partner.name} (${prod.name} × ${qty})`, debit: costAmount, credit: 0, partnerId },
+          { accountId: invAcc.id, accountCode: invAcc.code, accountName: invAcc.name, description: `صرف مخزون شخصي (${prod.name} × ${qty})`, debit: 0, credit: costAmount },
+        ],
+      });
+    }
+
+    // Personal print / custom job
+    const totalAmt = Math.round((Number(amount) || 0) * 100) / 100;
+    if (totalAmt <= 0) return { success: false, error: 'يجب أن تكون قيمة الطباعة الشخصية أكبر من صفر' };
+    const revCode = productionSource === 'dtf' ? '4110' : productionSource === 'uv' ? '4120' : '4100';
+    const revAcc = accounts.find(a => a.code === revCode) || accounts.find(a => a.code === '4100') || accounts.find(a => a.category === 'revenue');
+    if (!revAcc) return { success: false, error: 'حساب الإيراد / التشغيل غير موجود' };
+    const sym = currency === 'SYP' ? 'ل.س' : '$';
+    return addJournalEntry({
+      entryNumber: `JE-PPRT-${Date.now().toString().slice(-6)}`,
+      date,
+      notes: notes?.trim() || `طباعة شخصية (${partner.name}) — ${productionSource.toUpperCase()}`,
+      currency,
+      currencySymbol: sym,
+      sourceType: 'partner_drawing',
+      sourceId: partnerId,
+      lines: [
+        { accountId: payAcc.id, accountCode: payAcc.code, accountName: payAcc.name, description: `خصم طباعة شخصية من ديون ${partner.name}`, debit: totalAmt, credit: 0, partnerId },
+        { accountId: revAcc.id, accountCode: revAcc.code, accountName: revAcc.name, description: `طباعة داخلية/شخصية (${partner.name})`, debit: 0, credit: totalAmt },
+      ],
+    });
+  };
+
   const convertPartnerDebtToCapital: AccountingContextType['convertPartnerDebtToCapital'] = ({ partnerId, amount, currency, date, notes }) => {
     if (amount <= 0) return { success: false, error: 'يجب أن يكون المبلغ أكبر من صفر' };
     const partner = getPartnerConfig(partnerId);
@@ -3121,6 +3203,7 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       depositPartnerCapital,
       repayPartnerDebt,
       recordPartnerDrawing,
+      recordPartnerPersonalUse,
       convertPartnerDebtToCapital,
       distributeProfits,
       closeFiscalYear,
