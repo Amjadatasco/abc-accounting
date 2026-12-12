@@ -44,7 +44,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
     setName('');
     setCode(`AST-${Date.now().toString().slice(-4)}`);
     setCategory('printers');
-    setProductionSourceKey('dtf');
+    setProductionSourceKey('general');
     setPurchasePrice('');
     setCurrency('USD');
     const today = new Date().toISOString().split('T')[0];
@@ -155,7 +155,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
     // Find all invoices that used this machine
     const matchingInvoices = invoices.filter(inv => {
       if (inv.assetId && inv.assetId === ast.id) return true;
-      if (key && inv.productionSource === key) return true;
+      if (key && key !== 'general' && inv.productionSource === key) return true;
       return false;
     });
 
@@ -307,7 +307,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ onNavigateToSalesWithSou
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
-          {assets.map(ast => {
+          {assets.filter(ast => ast.productionSourceKey && ast.productionSourceKey !== 'general').map(ast => {
             const perf = getAssetPerformance(ast);
             const isDtf = ast.productionSourceKey === 'dtf';
             const isUv = ast.productionSourceKey === 'uv';

@@ -193,7 +193,22 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const [invoices, setInvoices] = useState<Invoice[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_invoices`);
-    return saved ? JSON.parse(saved) : initialInvoices;
+    if (!saved) return initialInvoices;
+    try {
+      const parsed: Invoice[] = JSON.parse(saved);
+      let changed = false;
+      const migrated = parsed.map(inv => {
+        if (inv.assetId === 'ast_xp600_01') {
+          changed = true;
+          return { ...inv, assetId: 'ast_dtf_01', productionSource: inv.productionSource || 'dtf' };
+        }
+        return inv;
+      });
+      if (changed) localStorage.setItem(`${STORAGE_KEY}_invoices`, JSON.stringify(migrated));
+      return migrated;
+    } catch {
+      return initialInvoices;
+    }
   });
 
   const [expenses, setExpenses] = useState<ExpenseBill[]>(() => {
@@ -269,17 +284,21 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const missing = initialAssets.filter(a => !existingIds.has(a.id));
       const updatedExisting = parsed.map(p => {
         const init = initialAssets.find(i => i.id === p.id);
+        let next = p;
         if (init && (init.purchasePrice !== p.purchasePrice || init.category !== p.category || init.supplier !== p.supplier)) {
-          return { 
-            ...p, 
-            purchasePrice: init.purchasePrice, 
-            category: init.category, 
-            supplier: init.supplier, 
-            description: init.description, 
-            notes: init.notes 
+          next = {
+            ...next,
+            purchasePrice: init.purchasePrice,
+            category: init.category,
+            supplier: init.supplier,
+            description: init.description,
+            notes: init.notes,
           };
         }
-        return p;
+        if ((next.id === 'ast_xp600_01' || next.code === 'AST-PRT-XP600') && next.productionSourceKey === 'dtf') {
+          next = { ...next, productionSourceKey: 'general', status: 'standby' };
+        }
+        return next;
       });
       const merged = [...updatedExisting, ...missing];
       if (missing.length > 0 || JSON.stringify(merged) !== saved) {
@@ -982,14 +1001,22 @@ export const AccountingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
       // 8. Fixed Assets smart sync
       const assetsRow = (setRes.data || []).find((r: any) => r.id === 'fixed_assets');
-      const cloudAssets = (assetsRow?.data as Asset[]) || [];
+      const rawCloudAssets = (assetsRow?.data as Asset[]) || [];
+      let normalizedCloudChanged = false;
+      const cloudAssets = rawCloudAssets.map(a => {
+        if ((a.id === 'ast_xp600_01' || a.code === 'AST-PRT-XP600') && a.productionSourceKey === 'dtf') {
+          normalizedCloudChanged = true;
+          return { ...a, productionSourceKey: 'general' as const, status: 'standby' as const };
+        }
+        return a;
+      });
       const cloudAssetIds = new Set(cloudAssets.map(a => a.id));
       const extraLocalAssets = localAssets.filter(a => !cloudAssetIds.has(a.id));
       const existingAllAssetIds = new Set([...cloudAssetIds, ...localAssets.map(a => a.id)]);
       const missingInitialAssets = initialAssets.filter(a => !existingAllAssetIds.has(a.id));
       const mergedAst = [...cloudAssets, ...extraLocalAssets, ...missingInitialAssets];
 
-      if (extraLocalAssets.length > 0 || missingInitialAssets.length > 0) {
+      if (extraLocalAssets.length > 0 || missingInitialAssets.length > 0 || normalizedCloudChanged) {
         await client.from('accounting_settings').upsert({
           id: 'fixed_assets',
           data: mergedAst,
