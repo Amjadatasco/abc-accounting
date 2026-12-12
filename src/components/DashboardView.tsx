@@ -17,10 +17,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenBackup,
   onOpenInstallModal
 }) => {
-  const { metrics, invoices, expenses, products, journalEntries, companySettings, markInvoicePaid } = useAccounting();
+  const { metrics, invoices, expenses, products, tasks, journalEntries, companySettings, markInvoicePaid } = useAccounting();
   const curr = companySettings.currencySymbol || '$';
 
   const unpaidInvoices = invoices.filter(inv => inv.status !== 'paid');
+  const lowStockProducts = products.filter(p => (Number(p.quantity) || 0) <= 2);
+  const totalStockUnits = products.reduce((s, p) => s + (Number(p.quantity) || 0), 0);
+  const activeTasksCount = tasks.filter(t => t.status !== 'completed').length;
+  const completedTasksCount = tasks.filter(t => t.status === 'completed').length;
 
   // Compute live actual metrics from registered invoices & expenses separated by currency
   const actualRevenueUSD = invoices
@@ -47,37 +51,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const rate = exp.exchangeRate || 130;
     return sum + (rate > 0 ? (Number(exp.amount) || 0) / rate : 0);
   }, 0);
-
-  const actualExpensesSYP = expenses
-    .filter(exp => (exp.currency || 'USD') === 'SYP')
-    .reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
-
-  const amjadExpensesUSD = expenses
-    .filter(exp => exp.paidBy === 'amjad')
-    .reduce((sum, exp) => {
-      if ((exp.currency || 'USD') === 'USD') return sum + (Number(exp.amount) || 0);
-      const rate = exp.exchangeRate || 130;
-      return sum + (rate > 0 ? (Number(exp.amount) || 0) / rate : 0);
-    }, 0);
-
-  const nourExpensesUSD = expenses
-    .filter(exp => exp.paidBy === 'nour')
-    .reduce((sum, exp) => {
-      if ((exp.currency || 'USD') === 'USD') return sum + (Number(exp.amount) || 0);
-      const rate = exp.exchangeRate || 130;
-      return sum + (rate > 0 ? (Number(exp.amount) || 0) / rate : 0);
-    }, 0);
-
-  const amjadProductsUSD = products
-    .filter(p => p.currency === 'USD' && p.paidBy === 'amjad')
-    .reduce((sum, p) => sum + ((Number(p.quantity) || 0) * (Number(p.costPrice) || 0)), 0);
-
-  const nourProductsUSD = products
-    .filter(p => p.currency === 'USD' && p.paidBy === 'nour')
-    .reduce((sum, p) => sum + ((Number(p.quantity) || 0) * (Number(p.costPrice) || 0)), 0);
-
-  const amjadGrandTotalUSD = amjadExpensesUSD + amjadProductsUSD;
-  const nourGrandTotalUSD = nourExpensesUSD + nourProductsUSD;
 
   const netProfit = actualRevenueUnifiedUSD - actualExpensesUSD;
 
@@ -142,7 +115,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="stat-card" style={{ borderRight: '4px solid var(--primary-color)' }}>
           <div className="stat-header">
             <span className="stat-title">إجمالي الإيرادات والمبيعات</span>
-            <span className="badge badge-blue">سنة 2026</span>
+            <span className="badge badge-blue">سنة {new Date().getFullYear()}</span>
           </div>
           <div className="stat-value" style={{ color: 'var(--primary-color)', display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.4rem' }}>
             <span>$ {actualRevenueUSD.toLocaleString()}</span>
@@ -163,40 +136,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <div className="stat-card" style={{ borderRight: '4px solid var(--warning-color)' }}>
           <div className="stat-header">
-            <span className="stat-title">إجمالي المصروفات والتجهيزات</span>
-            <span className="badge badge-orange">{expenses.length} سندات</span>
+            <span className="stat-title">🧾 الفواتير قيد المتابعة</span>
+            <span className="badge badge-orange">{unpaidInvoices.length} بانتظار السداد</span>
           </div>
           <div className="stat-value" style={{ color: 'var(--text-dark)' }}>
-            {curr} {Math.round(actualExpensesUSD).toLocaleString()}
+            {invoices.length} فاتورة
           </div>
           <div className="stat-footer">
-            <span>{actualExpensesSYP > 0 ? `منها ${actualExpensesSYP.toLocaleString()} ل.س` : 'تكاليف تشغيلية وتأسيس'}</span>
+            <a href="#invoices" onClick={(e) => { e.preventDefault(); onNavigate('invoices'); }} style={{ color: 'var(--primary-color)', fontWeight: 600 }}>
+              عرض سجل الفواتير والمبيعات ←
+            </a>
           </div>
         </div>
 
         <div className="stat-card" style={{ borderRight: '4px solid #2563eb' }}>
           <div className="stat-header">
-            <span className="stat-title">👤 مستحقات الشريك أمجد</span>
-            <span className="badge badge-blue">إجمالي المدفوعات</span>
+            <span className="stat-title">📦 حالة المخزون والبضائع</span>
+            <span className="badge badge-blue">{products.length} صنف</span>
           </div>
           <div className="stat-value" style={{ color: '#2563eb' }}>
-            {curr} {Math.round(amjadGrandTotalUSD).toLocaleString()}
+            {totalStockUnits.toLocaleString()} قطعة
           </div>
           <div className="stat-footer">
-            <span>مصروفات: {curr} {Math.round(amjadExpensesUSD).toLocaleString()} | بضاعة: {curr} {amjadProductsUSD.toFixed(1)}</span>
+            <span>
+              {lowStockProducts.length > 0
+                ? `تنبيه: ${lowStockProducts.length} صنف مخزونه منخفض`
+                : 'كافة الأصناف متوفرة بشكل جيد ✓'}
+            </span>
           </div>
         </div>
 
         <div className="stat-card" style={{ borderRight: '4px solid #16a34a' }}>
           <div className="stat-header">
-            <span className="stat-title">👤 مستحقات الشريك نور</span>
-            <span className="badge" style={{ backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' }}>إجمالي المدفوعات</span>
+            <span className="stat-title">✅ المهام وسير العمل</span>
+            <span className="badge" style={{ backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' }}>{activeTasksCount} قيد التنفيذ</span>
           </div>
           <div className="stat-value" style={{ color: '#16a34a' }}>
-            {curr} {Math.round(nourGrandTotalUSD).toLocaleString()}
+            {tasks.length} مهمة
           </div>
           <div className="stat-footer">
-            <span>مصروفات: {curr} {Math.round(nourExpensesUSD).toLocaleString()} | بضاعة: {curr} {nourProductsUSD.toFixed(1)}</span>
+            <a href="#tasks" onClick={(e) => { e.preventDefault(); onNavigate('tasks'); }} style={{ color: '#15803d', fontWeight: 600 }}>
+              المكتمل: {completedTasksCount} — فتح لوحة المهام ←
+            </a>
           </div>
         </div>
       </div>
