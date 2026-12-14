@@ -240,6 +240,10 @@ export interface Invoice {
   externalCost?: number;
   externalPaymentMethod?: 'cash' | 'bank' | 'sham_cash' | 'credit';
   externalStatus?: 'paid' | 'unpaid';
+  printWidthCm?: number;
+  printHeightCm?: number;
+  printMeters?: number;
+  printCost?: number;
   createdAt: string;
 }
 

@@ -4,6 +4,12 @@ import type { Invoice, Currency, ProductionSource } from '../types/accounting';
 import { PRODUCTION_SOURCES, getProductionSourceDetails } from '../types/accounting';
 import { InvoicePrintModal } from './InvoicePrintModal';
 import { PartnerPersonalUseModal } from './PartnerPersonalUseModal';
+import {
+  calcDtfDirectCostUSD,
+  calcDtfMetersFromLogo,
+  calcUvDirectCostUSD,
+  getInvoiceCostInCurrency,
+} from '../utils/printCostCalculator';
 
 interface SalesViewProps {
   onOpenNewInvoiceModal?: () => void;
@@ -57,6 +63,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setExternalCost('');
     setExternalPaymentMethod('cash');
     setAutoRecordExpense(true);
+    setPrintWidthCm('');
+    setPrintHeightCm('');
+    setPrintMeters('');
+    setPrintCostInput('');
+    setDtfLogoCount('1');
+    setUvWhiteCov(false);
+    setUvVarnishCov(false);
     setExchangeRate(String(globalExchangeRate));
     setSaleDate(new Date().toISOString().split('T')[0]);
     setIsModalOpen(true);
@@ -70,6 +83,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     setExchangeRate(sale.exchangeRate ? String(sale.exchangeRate) : String(globalExchangeRate));
     setCustomerName(sale.customerName || '');
     setSaleDate(sale.date || new Date().toISOString().split('T')[0]);
+    setPrintWidthCm(sale.printWidthCm ? String(sale.printWidthCm) : '');
+    setPrintHeightCm(sale.printHeightCm ? String(sale.printHeightCm) : '');
+    setPrintMeters(sale.printMeters ? String(sale.printMeters) : '');
+    setPrintCostInput(sale.printCost ? String(sale.printCost) : '');
+    setDtfLogoCount('1');
+    setUvWhiteCov(false);
+    setUvVarnishCov(false);
 
     const firstItem = sale.items && sale.items[0];
     setItemDescription(firstItem ? firstItem.description : '');
@@ -132,6 +152,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
   const [notes, setNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [exchangeRate, setExchangeRate] = useState<string>(() => String(globalExchangeRate));
+  const [printWidthCm, setPrintWidthCm] = useState<string>('');
+  const [printHeightCm, setPrintHeightCm] = useState<string>('');
+  const [printMeters, setPrintMeters] = useState<string>('');
+  const [printCostInput, setPrintCostInput] = useState<string>('');
+  const [dtfLogoCount, setDtfLogoCount] = useState<string>('1');
+  const [uvWhiteCov, setUvWhiteCov] = useState<boolean>(false);
+  const [uvVarnishCov, setUvVarnishCov] = useState<boolean>(false);
 
   const currSym = currency === 'SYP' ? 'ل.س' : '$';
   const currentRateNum = editingSale ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
@@ -156,7 +183,32 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     if (partialAmount) {
       setPartialAmount(prev => convertVal(prev));
     }
+    if (printCostInput) {
+      setPrintCostInput(prev => convertVal(prev));
+    }
     setCurrency(nextCurrency);
+  };
+
+  const applyPrintCost = (costInCurrentCurrency: number) => {
+    const cleanPrint = costInCurrentCurrency > 0 ? Math.round(costInCurrentCurrency * 100) / 100 : 0;
+    setPrintCostInput(cleanPrint > 0 ? String(cleanPrint) : '');
+    const qtyNum = parseFloat(quantity) || 1;
+    const unitCostNum = parseFloat(costPrice) || 0;
+    const combined = Math.round(((unitCostNum * qtyNum) + cleanPrint) * 100) / 100;
+    setTotalCostInput(combined > 0 ? String(combined) : '');
+  };
+
+  const computeAndApplyDtfCost = (metersVal: number) => {
+    const usd = calcDtfDirectCostUSD(metersVal, currentRateNum);
+    const inCurr = currency === 'SYP' ? usd * currentRateNum : usd;
+    applyPrintCost(inCurr);
+  };
+
+  const computeAndApplyUvCost = (wCm: number, hCm: number, white: boolean, varnish: boolean) => {
+    const qtyNum = parseFloat(quantity) || 1;
+    const usd = calcUvDirectCostUSD(wCm, hCm, qtyNum, currentRateNum, 70, white ? 80 : 0, varnish ? 50 : 0);
+    const inCurr = currency === 'SYP' ? usd * currentRateNum : usd;
+    applyPrintCost(inCurr);
   };
   const currentTotalNum = parseFloat(totalAmountInput) || ((parseFloat(quantity) || 1) * (parseFloat(unitPrice) || 0));
   const currentUnitCostNum = parseFloat(costPrice) || 0;
@@ -390,9 +442,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
     }
 
     const costPriceNum = parseFloat(costPrice) || 0;
-    const totalCostNum = parseFloat(totalCostInput) || (qtyNum * costPriceNum);
+    const printCostNum = parseFloat(printCostInput) || 0;
+    const totalCostNum = parseFloat(totalCostInput) || ((qtyNum * costPriceNum) + printCostNum);
     const totalProfitNum = totalAmount - totalCostNum;
     const productPayer = selectedProduct?.paidBy || editingSale?.productPayer;
+    const pWidthNum = parseFloat(printWidthCm) || undefined;
+    const pHeightNum = parseFloat(printHeightCm) || undefined;
+    const pMetersNum = parseFloat(printMeters) || undefined;
 
     const invoiceNumber = editingSale ? editingSale.invoiceNumber : `INV-${Date.now().toString().slice(-6)}`;
     const finalRate = editingSale ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
@@ -440,7 +496,11 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
       externalSupplierName: isExternal ? externalSupplier.trim() : undefined,
       externalCost: isExternal && extCostNum > 0 ? extCostNum : undefined,
       externalPaymentMethod: isExternal ? externalPaymentMethod : undefined,
-      externalStatus: isExternal ? (externalPaymentMethod === 'credit' ? 'unpaid' : 'paid') : undefined
+      externalStatus: isExternal ? (externalPaymentMethod === 'credit' ? 'unpaid' : 'paid') : undefined,
+      printWidthCm: pWidthNum,
+      printHeightCm: pHeightNum,
+      printMeters: pMetersNum,
+      printCost: printCostNum > 0 ? printCostNum : undefined
     };
 
     if (editingSale) {
@@ -557,20 +617,6 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
   const totalSYP = salesSYP.reduce((s, i) => s + i.totalAmount, 0);
   const paidSYP = salesSYP.reduce((s, i) => s + i.paidAmount, 0);
   const unpaidSYP = totalSYP - paidSYP;
-
-  // Source-based revenue breakdown
-  const uvSales = invoices.filter(i => (i.productionSource || 'general') === 'uv');
-  const dtfSales = invoices.filter(i => (i.productionSource || 'general') === 'dtf');
-  const extSales = invoices.filter(i => (i.productionSource || 'general') === 'external');
-
-  const uvUSD = uvSales.filter(i => (i.currency || 'USD') === 'USD').reduce((s, i) => s + i.totalAmount, 0);
-  const uvSYP = uvSales.filter(i => (i.currency || 'USD') === 'SYP').reduce((s, i) => s + i.totalAmount, 0);
-
-  const dtfUSD = dtfSales.filter(i => (i.currency || 'USD') === 'USD').reduce((s, i) => s + i.totalAmount, 0);
-  const dtfSYP = dtfSales.filter(i => (i.currency || 'USD') === 'SYP').reduce((s, i) => s + i.totalAmount, 0);
-
-  const extUSD = extSales.filter(i => (i.currency || 'USD') === 'USD').reduce((s, i) => s + i.totalAmount, 0);
-  const extSYP = extSales.filter(i => (i.currency || 'USD') === 'SYP').reduce((s, i) => s + i.totalAmount, 0);
 
   // Realized profit & capital cost from sales
   const totalCostUSD = salesUSD.reduce((s, i) => s + (i.totalCost || i.externalCost || 0), 0);
@@ -693,85 +739,52 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
         </div>
       </div>
 
-      {/* Production Source Revenue Breakdown Cards (Quick Filters) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem', marginBottom: '1.5rem' }}>
-        <div 
-          onClick={() => setFilterSource(filterSource === 'uv' ? 'all' : 'uv')}
-          style={{ 
-            padding: '0.85rem 1.15rem', 
-            backgroundColor: filterSource === 'uv' ? '#ede9fe' : '#faf5ff', 
-            border: `2px solid ${filterSource === 'uv' ? '#7c3aed' : '#ddd6fe'}`, 
-            borderRadius: '10px',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            boxShadow: filterSource === 'uv' ? '0 3px 8px rgba(124,58,237,0.18)' : 'none'
-          }}
-          title="انقر لتصفية مبيعات ماكينة الـ UV"
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-            <span style={{ fontWeight: 800, color: '#6d28d9', fontSize: '0.95rem' }}>🖨️ ماكينة UV</span>
-            <span className="badge" style={{ backgroundColor: '#ede9fe', color: '#6d28d9', fontSize: '0.75rem', fontWeight: 800 }}>{uvSales.length} مبيعات</span>
-          </div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#5b21b6' }}>
-            $ {uvUSD.toLocaleString()} {uvSYP > 0 && <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#7c3aed' }}>+ {uvSYP.toLocaleString()} ل.س</span>}
-          </div>
-          <div style={{ fontSize: '0.72rem', color: '#7c3aed', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between' }}>
-            <span>طباعة مسطحة / أسطح صلبة</span>
-            {filterSource === 'uv' && <strong style={{ color: '#6d28d9' }}>محدد ✓</strong>}
-          </div>
-        </div>
-
-        <div 
-          onClick={() => setFilterSource(filterSource === 'dtf' ? 'all' : 'dtf')}
-          style={{ 
-            padding: '0.85rem 1.15rem', 
-            backgroundColor: filterSource === 'dtf' ? '#d1fae5' : '#f0fdf4', 
-            border: `2px solid ${filterSource === 'dtf' ? '#059669' : '#a7f3d0'}`, 
-            borderRadius: '10px',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            boxShadow: filterSource === 'dtf' ? '0 3px 8px rgba(5,150,105,0.18)' : 'none'
-          }}
-          title="انقر لتصفية مبيعات ماكينة الـ DTF"
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-            <span style={{ fontWeight: 800, color: '#047857', fontSize: '0.95rem' }}>👕 ماكينة DTF</span>
-            <span className="badge" style={{ backgroundColor: '#d1fae5', color: '#047857', fontSize: '0.75rem', fontWeight: 800 }}>{dtfSales.length} مبيعات</span>
-          </div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#065f46' }}>
-            $ {dtfUSD.toLocaleString()} {dtfSYP > 0 && <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#059669' }}>+ {dtfSYP.toLocaleString()} ل.س</span>}
-          </div>
-          <div style={{ fontSize: '0.72rem', color: '#059669', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between' }}>
-            <span>طباعة أقمشة وملابس وتيشرتات</span>
-            {filterSource === 'dtf' && <strong style={{ color: '#047857' }}>محدد ✓</strong>}
-          </div>
-        </div>
-
-        <div 
-          onClick={() => setFilterSource(filterSource === 'external' ? 'all' : 'external')}
-          style={{ 
-            padding: '0.85rem 1.15rem', 
-            backgroundColor: filterSource === 'external' ? '#fef3c7' : '#fffbeb', 
-            border: `2px solid ${filterSource === 'external' ? '#d97706' : '#fde68a'}`, 
-            borderRadius: '10px',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            boxShadow: filterSource === 'external' ? '0 3px 8px rgba(217,119,6,0.18)' : 'none'
-          }}
-          title="انقر لتصفية مبيعات المصدر الخارجي"
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-            <span style={{ fontWeight: 800, color: '#b45309', fontSize: '0.95rem' }}>🌐 مصدر خارجي</span>
-            <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#b45309', fontSize: '0.75rem', fontWeight: 800 }}>{extSales.length} مبيعات</span>
-          </div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#92400e' }}>
-            $ {extUSD.toLocaleString()} {extSYP > 0 && <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#d97706' }}>+ {extSYP.toLocaleString()} ل.س</span>}
-          </div>
-          <div style={{ fontSize: '0.72rem', color: '#d97706', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between' }}>
-            <span>تنفيذ ورش ومطابع خارجية (Outsource)</span>
-            {filterSource === 'external' && <strong style={{ color: '#b45309' }}>محدد ✓</strong>}
-          </div>
-        </div>
+      {/* Production Source Revenue & Profit Breakdown Cards (All Machines / Sources) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem' }}>
+        {PRODUCTION_SOURCES.map(src => {
+          const list = invoices.filter(i => (i.productionSource || 'general') === src.id);
+          const usdList = list.filter(i => (i.currency || 'USD') === 'USD');
+          const sypList = list.filter(i => (i.currency || 'USD') === 'SYP');
+          const revUSD = usdList.reduce((s, i) => s + i.totalAmount, 0);
+          const revSYP = sypList.reduce((s, i) => s + i.totalAmount, 0);
+          const profUSD = usdList.reduce((s, i) => s + (i.totalProfit !== undefined ? i.totalProfit : (i.totalAmount - getInvoiceCostInCurrency(i))), 0);
+          const profSYP = sypList.reduce((s, i) => s + (i.totalProfit !== undefined ? i.totalProfit : (i.totalAmount - getInvoiceCostInCurrency(i))), 0);
+          const isSelected = filterSource === src.id;
+          return (
+            <div
+              key={src.id}
+              onClick={() => setFilterSource(isSelected ? 'all' : src.id)}
+              style={{
+                padding: '0.75rem 1rem',
+                backgroundColor: isSelected ? '#eff6ff' : src.badgeBg,
+                border: `2px solid ${isSelected ? src.badgeColor : src.badgeBorder}`,
+                borderRadius: '10px',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                boxShadow: isSelected ? '0 3px 8px rgba(0,0,0,0.12)' : 'none'
+              }}
+              title={`انقر لتصفية مبيعات ${src.label}`}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem' }}>
+                <span style={{ fontWeight: 800, color: src.badgeColor, fontSize: '0.88rem' }}>{src.icon} {src.label}</span>
+                <span className="badge" style={{ backgroundColor: '#ffffff', color: src.badgeColor, fontSize: '0.72rem', fontWeight: 800, border: `1px solid ${src.badgeBorder}` }}>
+                  {list.length} مرة
+                </span>
+              </div>
+              <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a' }}>
+                $ {Math.round(revUSD * 100) / 100}
+                {revSYP > 0 && <span style={{ fontSize: '0.78rem', fontWeight: 700, color: src.badgeColor }}> + {Math.round(revSYP).toLocaleString()} ل.س</span>}
+              </div>
+              <div style={{ fontSize: '0.74rem', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 800 }}>
+                <span>
+                  الربح: $ {Math.round(profUSD * 100) / 100}
+                  {profSYP !== 0 ? ` + ${Math.round(profSYP).toLocaleString()} ل.س` : ''}
+                </span>
+                {isSelected && <span>محدد ✓</span>}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Filter and Search Panel */}
@@ -1916,6 +1929,228 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                         تسجيل فاتورة مصروف للورشة تلقائياً في المصاريف
                       </label>
                     </div>
+                  </div>
+                )}
+
+                {/* 4.7 Print Dimensions / DTF Meters & Auto Print Cost */}
+                {(productionSource === 'dtf' || productionSource === 'uv' || productionSource === 'laser' || productionSource === 'press' || productionSource === 'regular_print') && (
+                  <div style={{
+                    padding: '1rem',
+                    backgroundColor: productionSource === 'dtf' ? '#f0fdf4' : productionSource === 'uv' ? '#faf5ff' : '#f8fafc',
+                    borderRadius: 'var(--radius-md)',
+                    border: `1.5px solid ${productionSource === 'dtf' ? '#86efac' : productionSource === 'uv' ? '#ddd6fe' : '#cbd5e1'}`,
+                    marginBottom: '1.25rem',
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                      <span style={{ fontWeight: 800, fontSize: '0.92rem', color: productionSource === 'dtf' ? '#166534' : productionSource === 'uv' ? '#6d28d9' : '#334155' }}>
+                        📐 {productionSource === 'dtf' ? 'أمتار وأبعاد طباعة DTF (حساب التكلفة آلياً)' : productionSource === 'uv' ? 'أبعاد طباعة UV (حساب التكلفة آلياً)' : 'أبعاد وتكلفة الطباعة / التنفيذ (اختياري)'}
+                      </span>
+                      {parseFloat(printCostInput) > 0 && (
+                        <span className="badge" style={{ backgroundColor: '#ffffff', color: '#0f172a', fontWeight: 800, border: '1px solid #cbd5e1' }}>
+                          تكلفة الطباعة المحسوبة: {currSym} {parseFloat(printCostInput).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+
+                    {productionSource === 'dtf' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.65rem' }}>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem', fontWeight: 800 }}>عدد أمتار DTF (رول 60سم)</label>
+                            <input
+                              type="number"
+                              step="0.05"
+                              min="0"
+                              className="form-input"
+                              placeholder="مثال: 0.5 أو 1"
+                              value={printMeters}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPrintMeters(val);
+                                const m = parseFloat(val);
+                                if (!isNaN(m) && m > 0) computeAndApplyDtfCost(m);
+                                else applyPrintCost(0);
+                              }}
+                              style={{ fontWeight: 800, backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem' }}>أو عرض التصميم (سم)</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="form-input"
+                              placeholder="مثال: 25"
+                              value={printWidthCm}
+                              onChange={(e) => {
+                                setPrintWidthCm(e.target.value);
+                                const w = parseFloat(e.target.value);
+                                const h = parseFloat(printHeightCm);
+                                const cnt = parseFloat(dtfLogoCount) || 1;
+                                if (w > 0 && h > 0) {
+                                  const m = calcDtfMetersFromLogo(w, h, cnt);
+                                  setPrintMeters(String(m));
+                                  computeAndApplyDtfCost(m);
+                                }
+                              }}
+                              style={{ backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem' }}>ارتفاع التصميم (سم)</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="form-input"
+                              placeholder="مثال: 30"
+                              value={printHeightCm}
+                              onChange={(e) => {
+                                setPrintHeightCm(e.target.value);
+                                const w = parseFloat(printWidthCm);
+                                const h = parseFloat(e.target.value);
+                                const cnt = parseFloat(dtfLogoCount) || 1;
+                                if (w > 0 && h > 0) {
+                                  const m = calcDtfMetersFromLogo(w, h, cnt);
+                                  setPrintMeters(String(m));
+                                  computeAndApplyDtfCost(m);
+                                }
+                              }}
+                              style={{ backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem' }}>عدد الطبعات</label>
+                            <input
+                              type="number"
+                              step="1"
+                              min="1"
+                              className="form-input"
+                              value={dtfLogoCount}
+                              onChange={(e) => {
+                                setDtfLogoCount(e.target.value);
+                                const w = parseFloat(printWidthCm);
+                                const h = parseFloat(printHeightCm);
+                                const cnt = parseFloat(e.target.value) || 1;
+                                if (w > 0 && h > 0) {
+                                  const m = calcDtfMetersFromLogo(w, h, cnt);
+                                  setPrintMeters(String(m));
+                                  computeAndApplyDtfCost(m);
+                                }
+                              }}
+                              style={{ backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {productionSource === 'uv' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.65rem', alignItems: 'end' }}>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem', fontWeight: 800 }}>العرض (سم)</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="form-input"
+                              placeholder="مثال: 30"
+                              value={printWidthCm}
+                              onChange={(e) => {
+                                setPrintWidthCm(e.target.value);
+                                const w = parseFloat(e.target.value);
+                                const h = parseFloat(printHeightCm);
+                                if (w > 0 && h > 0) computeAndApplyUvCost(w, h, uvWhiteCov, uvVarnishCov);
+                                else applyPrintCost(0);
+                              }}
+                              style={{ fontWeight: 800, backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label" style={{ fontSize: '0.78rem', fontWeight: 800 }}>الارتفاع (سم)</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="form-input"
+                              placeholder="مثال: 40"
+                              value={printHeightCm}
+                              onChange={(e) => {
+                                setPrintHeightCm(e.target.value);
+                                const w = parseFloat(printWidthCm);
+                                const h = parseFloat(e.target.value);
+                                if (w > 0 && h > 0) computeAndApplyUvCost(w, h, uvWhiteCov, uvVarnishCov);
+                                else applyPrintCost(0);
+                              }}
+                              style={{ fontWeight: 800, backgroundColor: '#ffffff' }}
+                            />
+                          </div>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', paddingBottom: '0.45rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={uvWhiteCov}
+                              onChange={(e) => {
+                                setUvWhiteCov(e.target.checked);
+                                const w = parseFloat(printWidthCm);
+                                const h = parseFloat(printHeightCm);
+                                if (w > 0 && h > 0) computeAndApplyUvCost(w, h, e.target.checked, uvVarnishCov);
+                              }}
+                            />
+                            أبيض (White)
+                          </label>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', paddingBottom: '0.45rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={uvVarnishCov}
+                              onChange={(e) => {
+                                setUvVarnishCov(e.target.checked);
+                                const w = parseFloat(printWidthCm);
+                                const h = parseFloat(printHeightCm);
+                                if (w > 0 && h > 0) computeAndApplyUvCost(w, h, uvWhiteCov, e.target.checked);
+                              }}
+                            />
+                            لمعة (Varnish)
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {(productionSource === 'laser' || productionSource === 'press' || productionSource === 'regular_print') && (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.65rem' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.78rem' }}>العرض (سم) - اختياري</label>
+                          <input type="number" step="any" min="0" className="form-input" value={printWidthCm} onChange={e => setPrintWidthCm(e.target.value)} style={{ backgroundColor: '#ffffff' }} />
+                        </div>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.78rem' }}>الارتفاع (سم) - اختياري</label>
+                          <input type="number" step="any" min="0" className="form-input" value={printHeightCm} onChange={e => setPrintHeightCm(e.target.value)} style={{ backgroundColor: '#ffffff' }} />
+                        </div>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.78rem', fontWeight: 800 }}>تكلفة التنفيذ / الطباعة ({currSym})</label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            className="form-input"
+                            placeholder="0.00"
+                            value={printCostInput}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value) || 0;
+                              applyPrintCost(v);
+                            }}
+                            style={{ fontWeight: 800, backgroundColor: '#ffffff' }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedProduct && parseFloat(printCostInput) > 0 && (
+                      <div style={{ marginTop: '0.6rem', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', backgroundColor: '#ffffff', padding: '0.45rem 0.7rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        💡 إجمالي التكلفة = تكلفة البضاعة ({currSym} {((parseFloat(costPrice) || 0) * (parseFloat(quantity) || 1)).toLocaleString()}) + تكلفة الطباعة ({currSym} {parseFloat(printCostInput).toLocaleString()}) = <strong>{currSym} {currentTotalCostNum.toLocaleString()}</strong>
+                      </div>
+                    )}
                   </div>
                 )}
 

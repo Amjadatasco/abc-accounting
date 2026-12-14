@@ -1,14 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { useAccounting } from '../context/AccountingContext';
 import type { Account, Currency } from '../types/accounting';
+import { PRODUCTION_SOURCES } from '../types/accounting';
+import { getInvoiceCostInCurrency } from '../utils/printCostCalculator';
 
 export const ReportsView: React.FC = () => {
-  const { accounts, journalEntries, companySettings, getAccountBalance } = useAccounting();
+  const { accounts, journalEntries, invoices, companySettings, getAccountBalance } = useAccounting();
 
   const [reportCurrency, setReportCurrency] = useState<Currency>('USD');
   const curr = reportCurrency === 'SYP' ? 'ل.س' : '$';
 
-  const [activeReport, setActiveReport] = useState<'income' | 'balance' | 'trial' | 'ledger'>('income');
+  const [activeReport, setActiveReport] = useState<'income' | 'balance' | 'trial' | 'ledger' | 'machines'>('income');
   const [showTrialDetails, setShowTrialDetails] = useState(false);
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string>(() => accounts.find(a => a.code === '1110')?.id || accounts[0]?.id || '');
 
@@ -174,6 +176,56 @@ export const ReportsView: React.FC = () => {
     window.print();
   };
 
+  const machinePeriodStats = useMemo(() => {
+    const periodInvs = invoices.filter(
+      inv =>
+        (inv.currency || 'USD') === reportCurrency &&
+        (!startDate || inv.date >= startDate) &&
+        (!endDate || inv.date <= endDate)
+    );
+    return PRODUCTION_SOURCES.map(src => {
+      const list = periodInvs.filter(inv => (inv.productionSource || 'general') === src.id);
+      const count = list.length;
+      const qty = list.reduce((s, inv) => s + inv.items.reduce((ls, it) => ls + (Number(it.quantity) || 0), 0), 0);
+      const revenue = Math.round(list.reduce((s, inv) => s + (Number(inv.totalAmount) || 0), 0) * 100) / 100;
+      const cost = Math.round(list.reduce((s, inv) => s + getInvoiceCostInCurrency(inv), 0) * 100) / 100;
+      const profit = Math.round((revenue - cost) * 100) / 100;
+      const margin = revenue > 0 ? Math.round((profit / revenue) * 100) : 0;
+      return { ...src, count, qty, revenue, cost, profit, margin };
+    });
+  }, [invoices, reportCurrency, startDate, endDate]);
+
+  const machineMonthlyBreakdown = useMemo(() => {
+    const periodInvs = invoices.filter(
+      inv =>
+        (inv.currency || 'USD') === reportCurrency &&
+        (!startDate || inv.date >= startDate) &&
+        (!endDate || inv.date <= endDate)
+    );
+    const months = Array.from(new Set(periodInvs.map(i => (i.date || '').slice(0, 7)).filter(Boolean))).sort().reverse();
+    return months.map(month => {
+      const monthInvs = periodInvs.filter(i => (i.date || '').startsWith(month));
+      const sources = PRODUCTION_SOURCES.map(src => {
+        const list = monthInvs.filter(i => (i.productionSource || 'general') === src.id);
+        const revenue = Math.round(list.reduce((s, i) => s + (Number(i.totalAmount) || 0), 0) * 100) / 100;
+        const cost = Math.round(list.reduce((s, i) => s + getInvoiceCostInCurrency(i), 0) * 100) / 100;
+        return {
+          id: src.id,
+          label: src.label,
+          icon: src.icon,
+          count: list.length,
+          revenue,
+          cost,
+          profit: Math.round((revenue - cost) * 100) / 100,
+        };
+      }).filter(s => s.count > 0);
+      const totalRev = Math.round(sources.reduce((s, x) => s + x.revenue, 0) * 100) / 100;
+      const totalProfit = Math.round(sources.reduce((s, x) => s + x.profit, 0) * 100) / 100;
+      const totalCount = sources.reduce((s, x) => s + x.count, 0);
+      return { month, sources, totalRev, totalProfit, totalCount };
+    });
+  }, [invoices, reportCurrency, startDate, endDate]);
+
   return (
     <div>
       <div className="top-header no-print">
@@ -276,6 +328,12 @@ export const ReportsView: React.FC = () => {
               className={`btn btn-sm ${activeReport === 'ledger' ? 'btn-primary' : 'btn-outline'}`}
             >
               📒 دفتر الأستاذ
+            </button>
+            <button
+              onClick={() => setActiveReport('machines')}
+              className={`btn btn-sm ${activeReport === 'machines' ? 'btn-primary' : 'btn-outline'}`}
+            >
+              🏭 أرباح الماكينات شهرياً
             </button>
           </div>
 
@@ -674,6 +732,112 @@ export const ReportsView: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* REPORT 5: MACHINE & PRODUCTION SOURCE PROFITABILITY & MONTHLY COUNTS */}
+      {activeReport === 'machines' && (
+        <div className="table-card printable-report" style={{ padding: '2rem' }}>
+          <div style={{ textAlign: 'center', marginBottom: '1.75rem', borderBottom: '2px solid var(--border-color)', paddingBottom: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{companySettings.companyName}</h2>
+            <h3 style={{ fontSize: '1.15rem', color: 'var(--primary-color)', margin: '0.35rem 0' }}>
+              تقرير إحصاء وأرباح الماكينات والأقسام ({curr})
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              الفترة من {startDate} إلى {endDate}
+            </p>
+          </div>
+
+          {/* Summary Table by Machine / Source */}
+          <h4 style={{ fontWeight: 800, marginBottom: '0.75rem', color: 'var(--text-dark)' }}>
+            📊 ملخص الفترة حسب الماكينة / مصدر التنفيذ:
+          </h4>
+          <div className="table-responsive" style={{ marginBottom: '2rem' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>الماكينة / القسم</th>
+                  <th style={{ textAlign: 'center' }}>عدد مرات التنفيذ</th>
+                  <th style={{ textAlign: 'center' }}>إجمالي القطع</th>
+                  <th style={{ textAlign: 'left' }}>إجمالي المبيعات</th>
+                  <th style={{ textAlign: 'left' }}>إجمالي التكلفة</th>
+                  <th style={{ textAlign: 'left' }}>صافي الربح</th>
+                  <th style={{ textAlign: 'center' }}>الهامش %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {machinePeriodStats.map(m => (
+                  <tr key={m.id}>
+                    <td style={{ fontWeight: 800, color: m.badgeColor }}>{m.icon} {m.label}</td>
+                    <td style={{ textAlign: 'center', fontWeight: 800 }}>{m.count}</td>
+                    <td style={{ textAlign: 'center' }}>{Math.round(m.qty * 100) / 100}</td>
+                    <td style={{ textAlign: 'left', fontWeight: 700 }}>{curr} {m.revenue.toLocaleString()}</td>
+                    <td style={{ textAlign: 'left', color: '#92400e' }}>{curr} {m.cost.toLocaleString()}</td>
+                    <td style={{ textAlign: 'left', fontWeight: 900, color: m.profit >= 0 ? '#15803d' : '#b91c1c' }}>
+                      {curr} {m.profit.toLocaleString()}
+                    </td>
+                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{m.margin}%</td>
+                  </tr>
+                ))}
+                <tr style={{ backgroundColor: '#f8fafc', fontWeight: 900 }}>
+                  <td>الإجمالي الكلي</td>
+                  <td style={{ textAlign: 'center' }}>{machinePeriodStats.reduce((s, m) => s + m.count, 0)}</td>
+                  <td style={{ textAlign: 'center' }}>{Math.round(machinePeriodStats.reduce((s, m) => s + m.qty, 0) * 100) / 100}</td>
+                  <td style={{ textAlign: 'left' }}>{curr} {Math.round(machinePeriodStats.reduce((s, m) => s + m.revenue, 0) * 100) / 100}</td>
+                  <td style={{ textAlign: 'left', color: '#92400e' }}>{curr} {Math.round(machinePeriodStats.reduce((s, m) => s + m.cost, 0) * 100) / 100}</td>
+                  <td style={{ textAlign: 'left', color: '#15803d' }}>{curr} {Math.round(machinePeriodStats.reduce((s, m) => s + m.profit, 0) * 100) / 100}</td>
+                  <td style={{ textAlign: 'center' }}>—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Monthly Breakdown */}
+          <h4 style={{ fontWeight: 800, marginBottom: '0.75rem', color: 'var(--text-dark)' }}>
+            📅 التفصيل الشهري (عدد المرات وصافي الربح لكل شغلة):
+          </h4>
+          {machineMonthlyBreakdown.length === 0 ? (
+            <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
+              لا توجد عمليات بيع مسجلة بهذه العملة في الفترة المحددة.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {machineMonthlyBreakdown.map(mb => (
+                <div key={mb.month} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', overflow: 'hidden' }}>
+                  <div style={{ padding: '0.65rem 1rem', backgroundColor: '#f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800 }}>
+                    <span>شهر: {mb.month}</span>
+                    <span>
+                      العمليات: {mb.totalCount} | المبيعات: {curr} {mb.totalRev.toLocaleString()} | صافي الربح: <strong style={{ color: '#15803d' }}>{curr} {mb.totalProfit.toLocaleString()}</strong>
+                    </span>
+                  </div>
+                  <div className="table-responsive">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>القسم / الماكينة</th>
+                          <th style={{ textAlign: 'center' }}>عدد المرات</th>
+                          <th style={{ textAlign: 'left' }}>المبيعات</th>
+                          <th style={{ textAlign: 'left' }}>التكلفة</th>
+                          <th style={{ textAlign: 'left' }}>صافي الربح</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mb.sources.map(s => (
+                          <tr key={s.id}>
+                            <td style={{ fontWeight: 700 }}>{s.icon} {s.label}</td>
+                            <td style={{ textAlign: 'center', fontWeight: 800 }}>{s.count}</td>
+                            <td style={{ textAlign: 'left' }}>{curr} {s.revenue.toLocaleString()}</td>
+                            <td style={{ textAlign: 'left', color: '#92400e' }}>{curr} {s.cost.toLocaleString()}</td>
+                            <td style={{ textAlign: 'left', fontWeight: 800, color: s.profit >= 0 ? '#15803d' : '#b91c1c' }}>{curr} {s.profit.toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
