@@ -595,6 +595,13 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
           >
             <span>📦</span> بيع بضاعة من المخزن
           </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => openNewSaleModal('product', 'dtf')}
+            style={{ padding: '0.65rem 1.15rem', fontSize: '0.9rem', fontWeight: 800, backgroundColor: '#0d9488', borderColor: '#0d9488' }}
+          >
+            <span>🖨️</span> بيع بضاعة من المخزن + طباعة
+          </button>
           <button 
             className="btn btn-outline" 
             onClick={() => openNewSaleModal('service', 'uv')}
@@ -1332,14 +1339,25 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                     </button>
                     <button
                       type="button"
-                      className={`btn ${saleType === 'product' ? 'btn-primary' : 'btn-outline'}`}
+                      className={`btn ${saleType === 'product' && productionSource === 'general' ? 'btn-primary' : 'btn-outline'}`}
                       style={{ padding: '0.6rem 0.75rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
                       onClick={() => { 
                         setSaleType('product'); 
-                        if (productionSource === 'external') setProductionSource('general'); 
+                        setProductionSource('general'); 
                       }}
                     >
                       <span>📦</span> بيع منتج جاهز (مخزن / بضاعة)
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${saleType === 'product' && productionSource !== 'general' ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ padding: '0.6rem 0.75rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+                      onClick={() => { 
+                        setSaleType('product'); 
+                        if (productionSource === 'general' || productionSource === 'external') setProductionSource('dtf'); 
+                      }}
+                    >
+                      <span>🖨️</span> بيع بضاعة من المخزن + طباعة
                     </button>
                   </div>
                 </div>
