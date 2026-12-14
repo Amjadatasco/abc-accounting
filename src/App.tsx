@@ -64,6 +64,7 @@ const MainApp = () => {
     setGlobalExchangeRate,
   } = useAccounting();
   const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [isFetchingRate, setIsFetchingRate] = useState(false);
   const [syncSavedNotice, setSyncSavedNotice] = useState<string | null>(null);
   const [rateInput, setRateInput] = useState<string>(() => String(globalExchangeRate));
 
@@ -76,6 +77,33 @@ const MainApp = () => {
     const num = parseFloat(val);
     if (!isNaN(num) && num > 0) {
       setGlobalExchangeRate(num);
+    }
+  };
+
+  const handleFetchLiveRate = async () => {
+    if (isFetchingRate) return;
+    setIsFetchingRate(true);
+    try {
+      let result: { success: boolean; rate?: number; error?: string };
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI && typeof electronAPI.fetchSyriaSellRate === 'function') {
+        result = await electronAPI.fetchSyriaSellRate();
+      } else {
+        const res = await fetch('/api/exchange-rate');
+        result = await res.json();
+      }
+      if (result.success && typeof result.rate === 'number' && result.rate > 0) {
+        setGlobalExchangeRate(result.rate);
+        setRateInput(String(result.rate));
+        setSyncSavedNotice(`✓ تم تحديث سعر المبيع (سوريا - عام): 1$ = ${result.rate} ل.س جديدة`);
+      } else {
+        setSyncSavedNotice(`⚠️ تعذر جلب السعر تلقائياً (${result.error || 'خطأ في الاتصال'}) — يمكنك تعديله يدوياً`);
+      }
+    } catch {
+      setSyncSavedNotice('⚠️ تعذر جلب السعر تلقائياً — تأكد من الاتصال بالإنترنت أو عدّله يدوياً');
+    } finally {
+      setIsFetchingRate(false);
+      setTimeout(() => setSyncSavedNotice(null), 5000);
     }
   };
 
@@ -281,6 +309,24 @@ const MainApp = () => {
                   }}
                 />
                 <span>ل.س</span>
+                <button
+                  type="button"
+                  onClick={handleFetchLiveRate}
+                  disabled={isFetchingRate}
+                  title="تحديث سعر المبيع اللحظي (سوريا - عام - ليرة جديدة) من sp-today.com"
+                  style={{
+                    border: 'none',
+                    borderRadius: '5px',
+                    padding: '0.18rem 0.45rem',
+                    backgroundColor: isFetchingRate ? '#e2e8f0' : '#f59e0b',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.74rem',
+                    cursor: isFetchingRate ? 'wait' : 'pointer',
+                  }}
+                >
+                  {isFetchingRate ? '...' : '🔄 تحديث'}
+                </button>
               </div>
               <div className={`status-pill ${isCloudEnabled ? 'online' : 'offline'}`} title={cloudSyncMessage || (isCloudEnabled ? 'سحابي متصل' : 'محلي')}>
                 <span>{cloudSyncStatus === 'syncing' || isManualSyncing ? '🔄 جاري المزامنة...' : isCloudEnabled ? '🟢 سحابي ومحفوظ' : '⚪ محلي (Offline)'}</span>
@@ -425,6 +471,24 @@ const MainApp = () => {
               }}
             />
             <span>ل.س</span>
+            <button
+              type="button"
+              onClick={handleFetchLiveRate}
+              disabled={isFetchingRate}
+              title="تحديث سعر المبيع اللحظي (سوريا - عام) من sp-today.com"
+              style={{
+                border: 'none',
+                borderRadius: '4px',
+                padding: '0.12rem 0.35rem',
+                backgroundColor: isFetchingRate ? '#e2e8f0' : '#f59e0b',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: '0.68rem',
+                cursor: isFetchingRate ? 'wait' : 'pointer',
+              }}
+            >
+              {isFetchingRate ? '...' : '🔄'}
+            </button>
           </div>
 
           <nav className="nav-menu">

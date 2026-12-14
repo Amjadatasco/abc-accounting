@@ -203,6 +203,35 @@ ipcMain.handle('save-file-dialog', async (_, { defaultName, content }) => {
   }
 });
 
+function parseSpTodaySyriaNewSellRate(html) {
+  const sellCard = html.match(/بيع<\/p>\s*<p[^>]*>\s*<span[^>]*>([\d.,]+)<\/span>\s*<span[^>]*>ل\.س جديدة<\/span>/i);
+  if (sellCard && sellCard[1]) {
+    const val = parseFloat(sellCard[1].replace(/,/g, ''));
+    if (!isNaN(val) && val > 0 && val < 2000) return val;
+  }
+  const rowMatch = html.match(/1(?:<!--\s*-->|\s)*USD<\/td>\s*<td[^>]*>[\d.,]+(?:<!--\s*-->|\s)*ل\.س جديدة<\/td>\s*<td[^>]*>([\d.,]+)(?:<!--\s*-->|\s)*ل\.س جديدة<\/td>/i);
+  if (rowMatch && rowMatch[1]) {
+    const val = parseFloat(rowMatch[1].replace(/,/g, ''));
+    if (!isNaN(val) && val > 0 && val < 2000) return val;
+  }
+  return null;
+}
+
+ipcMain.handle('fetch-syria-sell-rate', async () => {
+  try {
+    const res = await fetch('https://sp-today.com/currency/us-dollar', {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
+    const html = await res.text();
+    const rate = parseSpTodaySyriaNewSellRate(html);
+    if (!rate) return { success: false, error: 'تعذر قراءة سعر المبيع بالليرة الجديدة من الموقع' };
+    return { success: true, rate };
+  } catch (err) {
+    return { success: false, error: err.message || 'تعذر الاتصال بالموقع' };
+  }
+});
+
 app.whenReady().then(() => {
   debugLog('app.whenReady resolved');
   createWindow();
