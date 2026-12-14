@@ -135,6 +135,29 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
 
   const currSym = currency === 'SYP' ? 'ل.س' : '$';
   const currentRateNum = editingSale ? (parseFloat(exchangeRate) || globalExchangeRate) : globalExchangeRate;
+
+  const handleCurrencySwitch = (nextCurrency: Currency) => {
+    if (nextCurrency === currency) return;
+    const rate = currentRateNum > 0 ? currentRateNum : globalExchangeRate;
+    const convertVal = (raw: string, exactProdVal?: number): string => {
+      if (selectedProduct && nextCurrency === (selectedProduct.currency || 'USD') && exactProdVal !== undefined) {
+        return formatNumberClean(exactProdVal);
+      }
+      const n = parseFloat(raw);
+      if (isNaN(n) || n === 0) return raw;
+      const converted = nextCurrency === 'SYP' ? n * rate : n / rate;
+      return formatNumberClean(converted);
+    };
+    const qtyNum = parseFloat(quantity) || 1;
+    setUnitPrice(prev => convertVal(prev, selectedProduct?.sellingPrice));
+    setTotalAmountInput(prev => convertVal(prev, selectedProduct ? selectedProduct.sellingPrice * qtyNum : undefined));
+    setCostPrice(prev => convertVal(prev, selectedProduct?.costPrice));
+    setTotalCostInput(prev => convertVal(prev, selectedProduct ? selectedProduct.costPrice * qtyNum : undefined));
+    if (partialAmount) {
+      setPartialAmount(prev => convertVal(prev));
+    }
+    setCurrency(nextCurrency);
+  };
   const currentTotalNum = parseFloat(totalAmountInput) || ((parseFloat(quantity) || 1) * (parseFloat(unitPrice) || 0));
   const currentUnitCostNum = parseFloat(costPrice) || 0;
   const currentTotalCostNum = parseFloat(totalCostInput) || ((parseFloat(quantity) || 1) * currentUnitCostNum);
@@ -1242,7 +1265,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                         type="button"
                         className={`btn btn-sm ${currency === 'USD' ? 'btn-primary' : 'btn-outline'}`}
                         style={{ padding: '0.5rem 1.25rem', fontWeight: 800, fontSize: '0.9rem' }}
-                        onClick={() => setCurrency('USD')}
+                        onClick={() => handleCurrencySwitch('USD')}
                       >
                         💵 دولار أمريكي ($)
                       </button>
@@ -1250,7 +1273,7 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                         type="button"
                         className={`btn btn-sm ${currency === 'SYP' ? 'btn-primary' : 'btn-outline'}`}
                         style={{ padding: '0.5rem 1.25rem', fontWeight: 800, fontSize: '0.9rem' }}
-                        onClick={() => setCurrency('SYP')}
+                        onClick={() => handleCurrencySwitch('SYP')}
                       >
                         🇸🇾 ليرة سورية (ل.س)
                       </button>
@@ -1698,16 +1721,16 @@ export const SalesView: React.FC<SalesViewProps> = ({ initialSource, modalTrigge
                         }}>
                           <div>
                             <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>💼 تكلفة رأس المال للقطعة:</span>
-                            <strong style={{ color: '#92400e', fontSize: '0.95rem' }}>{currSym} {selectedProduct.costPrice.toLocaleString()}</strong>
+                            <strong style={{ color: '#92400e', fontSize: '0.95rem' }}>{selectedProduct.currencySymbol || (selectedProduct.currency === 'SYP' ? 'ل.س' : '$')} {selectedProduct.costPrice.toLocaleString()}</strong>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>🏷️ سعر البيع الافتراضي:</span>
-                            <strong style={{ color: '#2563eb', fontSize: '0.95rem' }}>{currSym} {selectedProduct.sellingPrice.toLocaleString()}</strong>
+                            <strong style={{ color: '#2563eb', fontSize: '0.95rem' }}>{selectedProduct.currencySymbol || (selectedProduct.currency === 'SYP' ? 'ل.س' : '$')} {selectedProduct.sellingPrice.toLocaleString()}</strong>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>📈 صافي ربح القطعة:</span>
                             <strong style={{ color: '#16a34a', fontSize: '0.95rem' }}>
-                              + {currSym} {(selectedProduct.sellingPrice - selectedProduct.costPrice).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}
+                              + {selectedProduct.currencySymbol || (selectedProduct.currency === 'SYP' ? 'ل.س' : '$')} {(selectedProduct.sellingPrice - selectedProduct.costPrice).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}
                             </strong>
                           </div>
                           <div>
